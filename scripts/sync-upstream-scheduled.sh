@@ -34,7 +34,9 @@ require_clean_tree() {
 }
 
 fetch_and_count() {
-  git fetch upstream 2>&1 | tee -a "$LOG"
+  # NOTE: fetch/diagnostic output must go to the LOG file ONLY, never stdout,
+  # because this function's stdout is captured into $behind (must be a number).
+  git fetch upstream >>"$LOG" 2>&1
   local behind_main behind_custom
   behind_main="$(git rev-list --count HEAD..upstream/main 2>/dev/null || echo 0)"
   if git show-ref --verify --quiet refs/heads/main; then
@@ -44,12 +46,15 @@ fetch_and_count() {
   if git show-ref --verify --quiet refs/heads/custom && git merge-base --is-ancestor main custom 2>/dev/null; then
     behind_custom="$(git rev-list --count main..custom 2>/dev/null || echo 0)"
   fi
-  log "upstream/main ahead of local main: ${behind_main} commit(s)"
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "upstream/main ahead of local main: ${behind_main} commit(s)" >>"$LOG"
+  # Only the number reaches stdout (captured by caller).
   echo "$behind_main"
 }
 
 cmd_check() {
   log "=== check start (repo: $ROOT) ==="
+  # Per contract: exit 2 on uncommitted changes or in-progress rebase.
+  require_clean_tree
   local behind
   behind="$(fetch_and_count)"
   if [[ "$behind" -gt 0 ]]; then
