@@ -77,3 +77,32 @@ git push --force-with-lease origin custom
 ```
 
 During a failed sync: `git rebase --abort`.
+
+## Merging upstream into `custom` (console conflicts)
+
+When `git merge upstream/main` (or `git pull` on `custom`) stops in `console/`, use **official MVP + shell as the base** and **keep fork-only extended layers**. That preserves upstream bugfixes without dropping history, Grafana, build contexts, image catalog, or resource recommendations.
+
+| Path / topic | Prefer | Keep on fork |
+|--------------|--------|--------------|
+| `console/bff/app/shell.py`, `console/bff/tests/test_shell.py` | **upstream** (merged shell PR, review fixes) | — |
+| `console/web/src/pages/SandboxShellPage.tsx`, `utils/ptyFrames.ts` | **upstream** | — |
+| `console/web/src/components/ShellLink.tsx` | **upstream** (add if missing) | — |
+| List / admin / detail Shell entry | **upstream** `ShellLink`; merge pause/resume and loading UX from upstream into detail | Extended detail tabs (history-only view, monitor, archive logs, resourceLimits) |
+| `console/bff/app/main.py` | Merge: **upstream** lifecycle/shell wiring if changed | **All extended routers** (`history`, `images`, `build_contexts`, `platform`, …) |
+| `console/web/src/App.tsx` | **upstream** shell route if changed | **All extended routes** (`history/*`, `images/*`, usage, mirror-accel, …) |
+| `console/web/nginx.conf` | **upstream** shell WebSocket `location` | **fork** `client_max_body_size 1g`, `/api/grafana/` proxy |
+| `console/web/package.json` | Merge dependency bumps from upstream | **fork** deps only used by extended UI (e.g. codemirror) |
+| `console/docs/03-bff-api.md` | **upstream** shell WS docs | **fork** monitor, Grafana, extended API tables |
+| `.github/workflows/console-test.yml` | **upstream** (import check + `pytest`) | — |
+| `console/bff/app/build_context/`, `history/`, `grafana_*`, extended pages | — | **fork only** (upstream usually absent) |
+
+After resolving:
+
+```bash
+cd console/web && npm run build
+cd ../bff && python -m pytest tests/test_shell.py -q
+git add console/ .github/workflows/console-test.yml
+git commit   # finish merge
+```
+
+Long term, fewer conflicts if `custom` stays **one or few commits** on top of `upstream/main` (see rebuild in `build/fork-branch-workflow.md`) and MVP fixes are contributed upstream instead of edited only on the fork.
