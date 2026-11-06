@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,23 +29,25 @@ export function SnapshotsPage() {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Snapshot[]>([]);
   const [unavailable, setUnavailable] = useState(false);
+  const [tenantErrors, setTenantErrors] = useState<
+    { tenant: string; code: string; message: string }[]
+  >([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
-  const adminTenant = user?.role === 'admin' ? searchParams.get('tenant') || undefined : undefined;
+  const tenantFilter =
+    user?.role === 'admin' ? searchParams.get('tenant') || ALL_TENANTS : undefined;
+  const selectedTenant = tenantFilter && tenantFilter !== ALL_TENANTS ? tenantFilter : undefined;
   const [sandboxOptions, setSandboxOptions] = useState<{ label: string; value: string }[]>([]);
   const [sandboxesLoading, setSandboxesLoading] = useState(false);
 
   const load = async () => {
     if (user?.role === 'admin') {
-      if (!adminTenant) {
-        setItems([]);
-        return;
-      }
       setLoading(true);
       setUnavailable(false);
       try {
-        const data = await adminApi.listSnapshots(adminTenant);
+        const data = await adminApi.listSnapshots(selectedTenant);
         setItems(data.items ?? []);
+        setTenantErrors(data.pagination?.tenantErrors ?? []);
       } catch (e) {
         if (e instanceof ApiError && (e.status === 403 || e.status === 501)) {
           setUnavailable(true);
@@ -78,7 +80,7 @@ export function SnapshotsPage() {
 
   useEffect(() => {
     void load();
-  }, [user?.role, adminTenant]);
+  }, [user?.role, selectedTenant]);
 
   useEffect(() => {
     const pending = items.some(
@@ -89,11 +91,12 @@ export function SnapshotsPage() {
       void load();
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [items, user?.role, adminTenant]);
+  }, [items, user?.role, selectedTenant]);
 
   const selectAdminTenant = (tenant: string) => {
     const next = new URLSearchParams(searchParams);
-    next.set('tenant', tenant);
+    if (tenant === ALL_TENANTS) next.delete('tenant');
+    else next.set('tenant', tenant);
     setSearchParams(next);
   };
 
@@ -103,8 +106,13 @@ export function SnapshotsPage() {
       okType: 'danger',
       onOk: async () => {
         try {
-          if (user?.role === 'admin' && adminTenant) {
-            await adminApi.deleteSnapshot(id, adminTenant);
+          const row = items.find((item) => item.id === id);
+          if (user?.role === 'admin') {
+            if (!row?.tenant) {
+              message.error('这条快照没有租户，无法删除');
+              return;
+            }
+            await adminApi.deleteSnapshot(id, row.tenant);
           } else {
             await snapshotApi.remove(id);
           }
@@ -117,17 +125,20 @@ export function SnapshotsPage() {
     });
   };
 
-  const openCreate = async () => {
-    setCreateOpen(true);
-    if (user?.role !== 'admin' || !adminTenant) return;
+  const loadSandboxes = async (tenant?: string) => {
     setSandboxesLoading(true);
     try {
-      const data = await adminApi.sandboxes({ tenant: adminTenant, pageSize: 200 });
+      const data =
+        user?.role === 'admin'
+          ? await adminApi.sandboxes({ tenant, state: 'Running', pageSize: 200 })
+          : await sandboxApi.list({ state: 'Running', pageSize: 200 });
       setSandboxOptions(
-        (data.items ?? []).map((sandbox: Sandbox) => ({
-          value: sandbox.id,
-          label: `${sandboxDisplayName(sandbox)} · ${sandbox.status?.state ?? '未知'}`,
-        })),
+        (data.items ?? [])
+          .filter((sandbox: Sandbox) => sandbox.status?.state === 'Running')
+          .map((sandbox: Sandbox) => ({
+            value: sandbox.id,
+            label: sandboxDisplayName(sandbox),
+          })),
       );
     } catch (e) {
       setSandboxOptions([]);
@@ -137,14 +148,21 @@ export function SnapshotsPage() {
     }
   };
 
-  const onCreate = async (values: { sandboxId: string; name?: string }) => {
+  const openCreate = async () => {
+    setSandboxOptions([]);
+    setCreateOpen(true);
+    if (user?.role !== 'admin' || selectedTenant) await loadSandboxes(selectedTenant);
+  };
+
+  const onCreate = async (values: { sandboxId: string; tenant?: string; name?: string }) => {
     try {
       if (user?.role === 'admin') {
-        if (!adminTenant) {
-          message.warning('Select a tenant');
+        const tenant = values.tenant || selectedTenant;
+        if (!tenant) {
+          message.warning('请选择租户');
           return;
         }
-        await adminApi.createSnapshot(values.sandboxId.trim(), adminTenant, values.name ? { name: values.name } : undefined);
+        await adminApi.createSnapshot(values.sandboxId.trim(), tenant, values.name ? { name: values.name } : undefined);
       } else {
         await sandboxApi.createSnapshot(values.sandboxId.trim(), values.name ? { name: values.name } : undefined);
       }
@@ -157,6 +175,16 @@ export function SnapshotsPage() {
   };
 
   const columns: ColumnsType<Snapshot> = [
+    ...(user?.role === 'admin'
+      ? [
+          {
+            title: '租户',
+            dataIndex: 'tenant',
+            width: 140,
+            render: (tenant: string | undefined) => <TenantTag tenant={tenant} />,
+          } satisfies ColumnsType<Snapshot>[number],
+        ]
+      : []),
     { title: 'ID', dataIndex: 'id' },
     { title: 'Name', dataIndex: 'name', render: (v) => v ?? '—' },
     { title: 'Source Sandbox', dataIndex: 'sourceSandboxId' },
@@ -196,15 +224,9 @@ export function SnapshotsPage() {
         </Typography.Title>
         <Space>
           {user?.role === 'admin' && (
-            <AdminTenantSelect
-              includeAll={false}
-              value={adminTenant}
-              onChange={selectAdminTenant}
-              placeholder="选择租户"
-              width={220}
-            />
+            <AdminTenantSelect value={tenantFilter ?? ALL_TENANTS} onChange={selectAdminTenant} width={220} />
           )}
-          {(user?.role === 'tenant' || (user?.role === 'admin' && adminTenant)) && (
+          {(user?.role === 'tenant' || user?.role === 'admin') && (
             <Button type="primary" onClick={() => void openCreate()}>
               创建快照
             </Button>
@@ -212,13 +234,27 @@ export function SnapshotsPage() {
         </Space>
       </Space>
 
-      {user?.role === 'admin' && !adminTenant && (
-        <Typography.Paragraph type="secondary">
-          先选择租户。未选择时列表保持为空，不代表没有生成快照。
-        </Typography.Paragraph>
+      {tenantErrors.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="部分租户的快照没有读到"
+          description={
+            <ul style={{ margin: 0, paddingLeft: 20 }}>
+              {tenantErrors.map((error) => (
+                <li key={error.tenant}>
+                  {error.tenant}: {error.code} — {error.message}
+                </li>
+              ))}
+            </ul>
+          }
+        />
       )}
-      {user?.role === 'admin' && adminTenant && !loading && items.length === 0 && !unavailable && (
-        <Typography.Paragraph type="secondary">租户 {adminTenant} 还没有快照。</Typography.Paragraph>
+      {user?.role === 'admin' && (
+        <Typography.Paragraph type="secondary">
+          {selectedTenant ? `当前只看租户 ${selectedTenant}。` : '当前展示全部租户。创建快照时再指定租户。'}
+        </Typography.Paragraph>
       )}
 
       {unavailable && (
@@ -236,23 +272,29 @@ export function SnapshotsPage() {
         footer={null}
         destroyOnClose
       >
-        <Form layout="vertical" onFinish={onCreate}>
-          {user?.role === 'admin' ? (
-            <Form.Item name="sandboxId" label="沙箱" rules={[{ required: true, message: '请选择沙箱' }]}>
-              <Select
-                showSearch
-                loading={sandboxesLoading}
-                options={sandboxOptions}
-                optionFilterProp="label"
-                placeholder={sandboxesLoading ? '正在加载沙箱' : '选择要做快照的沙箱'}
-                notFoundContent="该租户下没有沙箱"
-              />
-            </Form.Item>
-          ) : (
-            <Form.Item name="sandboxId" label="沙箱 ID" rules={[{ required: true, whitespace: true, message: '请填写沙箱 ID' }]}>
-              <Input />
+        <Form
+          layout="vertical"
+          initialValues={selectedTenant ? { tenant: selectedTenant } : undefined}
+          onValuesChange={(changed) => {
+            if (typeof changed.tenant === 'string' && changed.tenant) void loadSandboxes(changed.tenant);
+          }}
+          onFinish={onCreate}
+        >
+          {user?.role === 'admin' && !selectedTenant && (
+            <Form.Item name="tenant" label="租户" rules={[{ required: true, message: '请选择租户' }]}>
+              <AdminTenantSelect includeAll={false} onChange={() => undefined} placeholder="选择租户" />
             </Form.Item>
           )}
+          <Form.Item name="sandboxId" label="沙箱" rules={[{ required: true, message: '请选择沙箱' }]}>
+            <Select
+              showSearch
+              loading={sandboxesLoading}
+              options={sandboxOptions}
+              optionFilterProp="label"
+              placeholder={sandboxesLoading ? '正在加载运行中的沙箱' : '选择运行中的沙箱'}
+              notFoundContent="没有运行中的沙箱"
+            />
+          </Form.Item>
           <Form.Item name="name" label="名称（可选）">
             <Input placeholder="不填则由服务端生成" />
           </Form.Item>

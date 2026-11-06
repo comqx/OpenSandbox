@@ -296,10 +296,12 @@ export const adminApi = {
       { method: 'POST', body: JSON.stringify(body ?? {}) },
     );
   },
-  listSnapshots: (tenant: string) =>
-    apiRequest<SnapshotListResponse>(
-      `/api/admin/snapshots?tenant=${encodeURIComponent(tenant)}`,
-    ),
+  listSnapshots: (tenant?: string) => {
+    const params = new URLSearchParams();
+    if (tenant) params.set('tenant', tenant);
+    const qs = params.toString();
+    return apiRequest<SnapshotListResponse>(`/api/admin/snapshots${qs ? `?${qs}` : ''}`);
+  },
   deleteSnapshot: (snapshotId: string, tenant: string) =>
     apiRequest<void>(
       `/api/admin/snapshots/${encodeURIComponent(snapshotId)}?tenant=${encodeURIComponent(tenant)}`,

@@ -129,7 +129,7 @@ export function AdminSandboxesPage() {
             type="link"
             size="small"
             style={{ padding: 0 }}
-            disabled={!r.tenant}
+            disabled={!r.tenant || r.status?.state !== 'Running'}
             onClick={() => setSnapshotTarget(r)}
           >
             生成快照

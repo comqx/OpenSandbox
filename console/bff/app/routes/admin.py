@@ -238,10 +238,62 @@ async def admin_create_snapshot(
 async def admin_list_snapshots(
     request: Request,
     payload: dict = Depends(get_session_payload),
-):
+) -> dict[str, Any]:
+    """List snapshots for one tenant, or every configured tenant when tenant is omitted."""
     require_admin_session(payload)
-    tenant = _require_tenant_query(request)
-    return await admin_lifecycle_request(tenant, "GET", "/snapshots", request=request)
+    settings = get_settings()
+    tenants = load_tenants(settings.tenants_toml_path)
+    filter_tenant = request.query_params.get("tenant")
+    if filter_tenant:
+        tenants = [t for t in tenants if t.name == filter_tenant]
+
+    params = dict(request.query_params)
+    params.pop("tenant", None)
+    client = LifecycleClient(settings)
+    items: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+
+    async def fetch_one(tenant_name: str, api_key: str) -> None:
+        try:
+            resp = await client.request(api_key, "GET", "/snapshots", params=params or None)
+        except Exception as exc:
+            errors.append({"tenant": tenant_name, "code": "UPSTREAM_ERROR", "message": str(exc)})
+            return
+        if resp.status_code >= 400:
+            try:
+                body = resp.json()
+            except Exception:
+                body = {"code": "UPSTREAM_ERROR", "message": resp.text or resp.reason_phrase}
+            errors.append(
+                {
+                    "tenant": tenant_name,
+                    "code": str(body.get("code", "UPSTREAM_ERROR")),
+                    "message": str(body.get("message", resp.reason_phrase)),
+                },
+            )
+            return
+        data = resp.json()
+        if not isinstance(data, dict):
+            errors.append({"tenant": tenant_name, "code": "UPSTREAM_ERROR", "message": "Invalid response"})
+            return
+        for item in data.get("items") or []:
+            if isinstance(item, dict):
+                item["tenant"] = tenant_name
+                items.append(item)
+
+    await asyncio.gather(*[fetch_one(t.name, t.api_key) for t in tenants])
+    items.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+    return {
+        "items": items,
+        "pagination": {
+            "page": 1,
+            "pageSize": len(items),
+            "totalItems": len(items),
+            "totalPages": 1,
+            "hasNextPage": False,
+            "tenantErrors": errors,
+        },
+    }
 
 
 @router.get("/snapshots/{snapshot_id}")

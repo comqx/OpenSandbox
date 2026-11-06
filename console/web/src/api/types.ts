@@ -198,13 +198,17 @@ export interface Snapshot {
   id: string;
   name?: string;
   sourceSandboxId?: string;
+  tenant?: string;
   status?: { state?: string; message?: string };
   createdAt?: string;
 }
 
 export interface SnapshotListResponse {
   items: Snapshot[];
-  pagination?: { totalItems?: number };
+  pagination?: {
+    totalItems?: number;
+    tenantErrors?: { tenant: string; code: string; message: string }[];
+  };
 }
 
 export interface PoolItem {
