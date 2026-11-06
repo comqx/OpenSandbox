@@ -12,11 +12,31 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Modal, Select, Table, Typography, message } from 'antd';
+import { Alert, Modal, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 
 import { adminApi, imageCatalogApi } from '../api/client';
-import type { SandboxImageCatalogItem } from '../api/types';
+import type { PreheatNode, PreheatNodeTaint, SandboxImageCatalogItem } from '../api/types';
+
+function taintLabel(taint: PreheatNodeTaint) {
+  const value = taint.value?.trim();
+  const effect = taint.effect?.trim();
+  const body = value ? `${taint.key}=${value}` : taint.key;
+  return effect ? `${body}:${effect}` : body;
+}
+
+function taintColor(effect?: string) {
+  switch (effect) {
+    case 'NoSchedule':
+      return 'orange';
+    case 'PreferNoSchedule':
+      return 'gold';
+    case 'NoExecute':
+      return 'red';
+    default:
+      return 'default';
+  }
+}
 
 export function ImagePreheatDialog({
   image,
@@ -34,7 +54,7 @@ export function ImagePreheatDialog({
 }) {
   const [tenants, setTenants] = useState<{ name: string; namespace?: string }[]>([]);
   const [tenant, setTenant] = useState<string | undefined>();
-  const [nodeOptions, setNodeOptions] = useState<{ name: string }[]>([]);
+  const [nodeOptions, setNodeOptions] = useState<PreheatNode[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [loadingNodes, setLoadingNodes] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -97,7 +117,7 @@ export function ImagePreheatDialog({
     <Modal
       title={image ? `节点预热 · ${image.displayName}` : '节点预热'}
       open={open}
-      width={720}
+      width={860}
       maskClosable={false}
       onCancel={onClose}
       okText="开始预热"
@@ -131,7 +151,7 @@ export function ImagePreheatDialog({
         />
       )}
       {loadError && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={loadError} />}
-      <Table<{ name: string }>
+      <Table<PreheatNode>
         rowKey="name"
         size="small"
         loading={loadingNodes}
@@ -142,7 +162,31 @@ export function ImagePreheatDialog({
           selectedRowKeys: selected,
           onChange: (keys) => setSelected(keys.map(String)),
         }}
-        columns={[{ title: '节点', dataIndex: 'name' }]}
+        columns={[
+          {
+            title: '节点',
+            dataIndex: 'name',
+            width: 220,
+          },
+          {
+            title: '污点',
+            render: (_, row) => {
+              const taints = row.taints ?? [];
+              if (taints.length === 0) {
+                return <Typography.Text type="secondary">无污点</Typography.Text>;
+              }
+              return (
+                <Space size={[8, 8]} wrap>
+                  {taints.map((taint) => (
+                    <Tag key={`${taint.key}:${taint.value ?? ''}:${taint.effect ?? ''}`} color={taintColor(taint.effect)}>
+                      {taintLabel(taint)}
+                    </Tag>
+                  ))}
+                </Space>
+              );
+            },
+          },
+        ]}
       />
     </Modal>
   );

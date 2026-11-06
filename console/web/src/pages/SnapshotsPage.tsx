@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tooltip, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -28,6 +28,10 @@ import { ImagePreheatHistoryDialog } from './ImagePreheatHistoryDialog';
 
 function snapshotReady(row: Snapshot) {
   return row.status?.state === 'Ready' && Boolean(row.image?.trim());
+}
+
+function snapshotStateLabel(state?: string) {
+  return state === 'Ready' ? 'Success' : state;
 }
 
 function snapshotCreateBody(values: { description?: string }) {
@@ -234,21 +238,23 @@ export function SnapshotsPage() {
           } satisfies ColumnsType<Snapshot>[number],
         ]
       : []),
-    { title: '备注', dataIndex: 'description', render: (v) => v ?? '—' },
     {
       title: '快照镜像',
       dataIndex: 'image',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (image: string | undefined) =>
         image ? (
-          <Typography.Text copyable ellipsis style={{ maxWidth: 360 }}>
+          <Typography.Text copyable={{ text: image }} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
             {image}
           </Typography.Text>
         ) : (
           '—'
         ),
     },
+    { title: '备注', dataIndex: 'description', width: 160, render: (v) => v ?? '—' },
     {
       title: '来源沙箱',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, row) => {
         const sandboxId = row.sandboxId ?? row.sourceSandboxId;
         const path = sandboxDetailPath(row, user?.role);
@@ -258,24 +264,30 @@ export function SnapshotsPage() {
     },
     {
       title: '状态',
-      render: (_, r) => (
-        <span>
-          <SandboxStateTag state={r.status?.state} />
-          {r.status?.message ? (
-            <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
-              {r.status.message}
-            </Typography.Text>
-          ) : null}
-        </span>
-      ),
+      width: 120,
+      render: (_, r) => {
+        const tag = <SandboxStateTag state={snapshotStateLabel(r.status?.state)} />;
+        const detail = r.status?.message?.trim();
+        if (!detail) return tag;
+        return (
+          <Tooltip title={detail}>
+            <span>{tag}</span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: 'Created At',
       dataIndex: 'createdAt',
+      width: 180,
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (v: string | undefined) => formatDateTime(v),
     },
     {
-      title: 'Actions',
+      title: '操作',
+      width: 220,
+      fixed: 'right',
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, r) => (
         <Space size="small">
           <Button
@@ -351,7 +363,14 @@ export function SnapshotsPage() {
         </Typography.Paragraph>
       )}
 
-      <Table rowKey="id" loading={loading} columns={columns} dataSource={items} pagination={false} />
+      <Table
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+      />
       <ImagePreheatDialog
         image={preheatImage}
         open={preheatImage !== null}

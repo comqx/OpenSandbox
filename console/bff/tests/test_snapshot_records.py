@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from contextlib import contextmanager
+
 import pytest
 from fastapi.responses import JSONResponse, Response
 
@@ -21,7 +23,9 @@ from app.snapshot_records import (
     apply_snapshot_view,
     catalog_image_for_ready_snapshot,
     description_from_body,
+    backfill_snapshot_image,
     forget_snapshot_if_deleted,
+    load_snapshot_restore_images,
     snapshot_image_uri,
 )
 
@@ -76,6 +80,70 @@ def test_apply_snapshot_view_fills_image_without_a_stored_row():
     assert got["sandboxId"] == _SANDBOX_ID
     assert got["image"] == f"hub.glodon.com/glodon-pub/snapshots:gdds-{_SANDBOX_ID}"
     assert "description" not in got
+
+
+def test_apply_snapshot_view_prefers_committed_restore_image():
+    got = apply_snapshot_view(
+        {"id": "snap-1", "sandboxId": _SANDBOX_ID, "status": {"state": "Ready"}},
+        stored={"image_uri": "hub.example/snapshots:stored"},
+        registry="hub.example/snapshots",
+        namespace="geip",
+        restore_image="hub.glodon.com/glodon-pub/snapshots:geip-real",
+    )
+    assert got["image"] == "hub.glodon.com/glodon-pub/snapshots:geip-real"
+
+
+def test_load_snapshot_restore_images_reads_restore_config(monkeypatch):
+    class _Result:
+        def fetchall(self):
+            return [
+                {"id": "snap-1", "restore_config": {"image": " hub.example/snap:ready ", "backend": None}},
+                {"id": "snap-2", "restore_config": {"image": None}},
+            ]
+
+    class _Conn:
+        def execute(self, _sql, _params):
+            return _Result()
+
+    @contextmanager
+    def _connection():
+        yield _Conn()
+
+    monkeypatch.setattr("app.snapshot_records.history_pool_available", lambda: True)
+    monkeypatch.setattr("app.snapshot_records.history_connection", _connection)
+    assert load_snapshot_restore_images(["snap-1", "snap-2"]) == {"snap-1": "hub.example/snap:ready"}
+
+
+def test_backfill_snapshot_image_updates_empty_row(monkeypatch):
+    updated: list[tuple] = []
+
+    class _Conn:
+        def execute(self, _sql, params):
+            updated.append(params)
+
+    @contextmanager
+    def _connection():
+        yield _Conn()
+
+    monkeypatch.setattr("app.snapshot_records.history_pool_available", lambda: True)
+    monkeypatch.setattr("app.snapshot_records.history_connection", _connection)
+    backfill_snapshot_image(
+        snapshot_id="snap-1",
+        tenant_name="geip",
+        namespace="geip",
+        sandbox_id=_SANDBOX_ID,
+        image_uri="hub.example/snapshots:geip-real",
+        stored={"image_uri": ""},
+    )
+    backfill_snapshot_image(
+        snapshot_id="snap-1",
+        tenant_name="geip",
+        namespace="geip",
+        sandbox_id=_SANDBOX_ID,
+        image_uri="hub.example/snapshots:other",
+        stored={"image_uri": "hub.example/snapshots:kept"},
+    )
+    assert updated == [("hub.example/snapshots:geip-real", "snap-1")]
 
 
 def test_forget_snapshot_keeps_row_when_delete_fails(monkeypatch):

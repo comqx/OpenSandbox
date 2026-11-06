@@ -80,6 +80,8 @@ export function sandboxStateTagColor(state?: string | null): string | undefined 
   if (!state?.trim()) return undefined;
   switch (normalizeSandboxState(state)) {
     case 'Running':
+    case 'Ready':
+    case 'Success':
       return 'success';
     case 'Failed':
       return 'error';

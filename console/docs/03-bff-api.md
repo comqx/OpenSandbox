@@ -59,7 +59,7 @@ Proxies Lifecycle; responses include BFF **`runtimeSummary`**.
 | GET | `/api/snapshots/{id}` |
 | DELETE | `/api/snapshots/{id}` |
 
-`POST /api/sandboxes/{id}/snapshots` accepts optional `description` (备注, up to 2000 characters). When `BFF_HISTORY_ENABLED` is on, the BFF stores that remark and the image address `<BFF_SNAPSHOT_IMAGE_REGISTRY>:<namespace>-<sandbox id>` in `console_sandbox_snapshots`. List and get responses fill `description` from that row and set `image` to the recorded address, or to the same address computed from the tenant namespace when the row is missing. `POST /api/snapshots/{id}/catalog-image` (admin: `POST /api/admin/snapshots/{id}/catalog-image?tenant=`) is accepted only when the snapshot state is `Ready`. It records the image in the catalog with `listed=false`, so the shared image list does not show it, then the console calls the existing catalog preheat routes. Admin preheat for that image stays on the snapshot's tenant.
+`POST /api/sandboxes/{id}/snapshots` accepts optional `description` (备注, up to 2000 characters). When `BFF_HISTORY_ENABLED` is on, the BFF stores that remark and the image address `<BFF_SNAPSHOT_IMAGE_REGISTRY>:<namespace>-<sandbox id>` in `console_sandbox_snapshots`. List and get responses fill `description` from that row. `image` prefers the address stored in the lifecycle `snapshots.restore_config` after the commit succeeds, then the address recorded in `console_sandbox_snapshots`, then `<BFF_SNAPSHOT_IMAGE_REGISTRY>:<namespace>-<sandbox id>`. The snapshot list shows lifecycle state `Ready` as Success. `POST /api/snapshots/{id}/catalog-image` (admin: `POST /api/admin/snapshots/{id}/catalog-image?tenant=`) is accepted only when the snapshot state is `Ready`. It records the image in the catalog with `listed=false`, so the shared image list does not show it, then the console calls the existing catalog preheat routes. Admin preheat for that image stays on the snapshot's tenant.
 
 ### `runtimeSummary`
 
@@ -135,7 +135,7 @@ One-shot pull of a catalog image onto selected nodes. The BFF creates a short-li
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/api/images/catalog/{id}/preheat/nodes` | Ready, uncordoned nodes. `{ tenant, namespace, nodes: [{ name }] }` |
+| GET | `/api/images/catalog/{id}/preheat/nodes` | Ready, uncordoned nodes. `{ tenant, namespace, nodes: [{ name, taints: [{ key, value, effect }] }] }` |
 | POST | `/api/images/catalog/{id}/preheat` | `{ nodeNames, tenant? }` → `{ preheatId, tenant, namespace, imageUri, nodes }` |
 | GET | `/api/images/catalog/{id}/preheats` | History for that image. `{ persisted, items }`. A tenant sees only their rows. Opening the list reconciles `pulling` rows, and only while a row is still `pulling`. It deletes a Pod after that update, and retries deletion for a row that is already terminal. `persisted: false` when the history database is off. |
 | GET | `/api/images/catalog/preheats/{preheatId}` | Current Pod status for one preheat. Does not write history and does not delete Pods. |

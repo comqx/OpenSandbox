@@ -51,16 +51,30 @@ def _raise_api(exc: Any) -> None:
     raise ImagePreheatError(code_status, "KUBERNETES_ERROR", _api_message(exc)) from exc
 
 
+def _taint_view(taint: Any) -> dict[str, str] | None:
+    key = str(getattr(taint, "key", "") or "").strip()
+    if not key:
+        return None
+    return {
+        "key": key,
+        "value": str(getattr(taint, "value", "") or ""),
+        "effect": str(getattr(taint, "effect", "") or ""),
+    }
+
+
 def _node_view(node: Any) -> dict[str, Any]:
     ready = False
     conditions = node.status.conditions if node.status else None
     for condition in conditions or []:
         if condition.type == "Ready" and condition.status == "True":
             ready = True
+    raw_taints = node.spec.taints if node.spec and node.spec.taints else []
+    taints = [item for item in (_taint_view(taint) for taint in raw_taints) if item]
     return {
         "name": node.metadata.name,
         "ready": ready,
         "unschedulable": bool(node.spec and node.spec.unschedulable),
+        "taints": taints,
     }
 
 

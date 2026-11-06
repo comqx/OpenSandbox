@@ -20,6 +20,7 @@ the snapshot list can show them immediately.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -129,20 +130,105 @@ def delete_snapshot_record(snapshot_id: str) -> None:
         )
 
 
+def backfill_snapshot_image(
+    *,
+    snapshot_id: str,
+    tenant_name: str,
+    namespace: str,
+    sandbox_id: str,
+    image_uri: str,
+    stored: dict[str, Any] | None,
+) -> None:
+    """Fill an empty console image address once the commit has produced one."""
+    image = image_uri.strip()
+    if not snapshot_id or not image or not history_pool_available():
+        return
+    if stored and str(stored.get("image_uri") or "").strip():
+        return
+    try:
+        if stored:
+            with history_connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE console_sandbox_snapshots
+                    SET image_uri = %s
+                    WHERE snapshot_id = %s AND image_uri = ''
+                    """,
+                    (image, snapshot_id),
+                )
+            return
+        if not tenant_name or not namespace or not sandbox_id:
+            return
+        save_snapshot_record(
+            snapshot_id=snapshot_id,
+            tenant_name=tenant_name,
+            namespace=namespace,
+            sandbox_id=sandbox_id,
+            description="",
+            image_uri=image,
+        )
+    except Exception:
+        logger.warning("Failed to backfill snapshot image %s", snapshot_id, exc_info=True)
+
+
+def load_snapshot_restore_images(snapshot_ids: list[str]) -> dict[str, str]:
+    """Read the image the lifecycle server stored after a successful commit.
+
+    The public snapshot response does not include that address. It lives in the
+    shared ``snapshots.restore_config`` row.
+    """
+    ids = [item for item in snapshot_ids if item]
+    if not ids or not history_pool_available():
+        return {}
+    try:
+        with history_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, restore_config
+                FROM snapshots
+                WHERE id = ANY(%s)
+                """,
+                (ids,),
+            ).fetchall()
+    except Exception:
+        logger.warning("Failed to read snapshot restore images", exc_info=True)
+        return {}
+    images: dict[str, str] = {}
+    for row in rows:
+        raw = row.get("restore_config")
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+        if not isinstance(raw, dict):
+            continue
+        image = raw.get("image")
+        if isinstance(image, str) and image.strip():
+            images[str(row.get("id") or "")] = image.strip()
+    images.pop("", None)
+    return images
+
+
 def apply_snapshot_view(
     item: dict[str, Any],
     *,
     stored: dict[str, Any] | None,
     registry: str,
     namespace: str,
+    restore_image: str = "",
 ) -> dict[str, Any]:
     row = stored or {}
     description = str(row.get("description") or "").strip()
     if description:
         item["description"] = description
-    sandbox_id = str(row.get("sandbox_id") or item.get("sandboxId") or item.get("sourceSandboxId") or "").strip()
+    sandbox_id = str(row.get("sandbox_id") or item.get("sandboxId") or item.get("sourceSandboxId") or item.get("sandbox_id") or "").strip()
     ns = str(row.get("namespace") or namespace or "").strip()
-    image = str(row.get("image_uri") or "").strip() or snapshot_image_uri(registry, ns, sandbox_id)
+    image = (
+        restore_image.strip()
+        or str(row.get("image_uri") or "").strip()
+        or snapshot_image_uri(registry, ns, sandbox_id)
+    )
     if image:
         item["image"] = image
     if sandbox_id and not item.get("sandboxId"):
@@ -199,27 +285,51 @@ def enrich_snapshot_response(
     registry = get_settings().bff_snapshot_image_registry
     if isinstance(data.get("items"), list):
         items = [item for item in data["items"] if isinstance(item, dict)]
-        stored = load_snapshot_records([str(item.get("id") or "") for item in items])
+        snapshot_ids = [str(item.get("id") or "") for item in items]
+        stored = load_snapshot_records(snapshot_ids)
+        restore_images = load_snapshot_restore_images(snapshot_ids)
         for item in items:
             tenant = str(item.get("tenant") or "")
             item_namespace = namespace
             if namespaces_by_tenant and tenant:
                 item_namespace = namespaces_by_tenant.get(tenant, item_namespace)
+            snapshot_id = str(item.get("id") or "")
+            row = stored.get(snapshot_id)
             apply_snapshot_view(
                 item,
-                stored=stored.get(str(item.get("id") or "")),
+                stored=row,
                 registry=registry,
                 namespace=item_namespace,
+                restore_image=restore_images.get(snapshot_id, ""),
+            )
+            backfill_snapshot_image(
+                snapshot_id=snapshot_id,
+                tenant_name=tenant or str((row or {}).get("tenant_name") or ""),
+                namespace=item_namespace or str((row or {}).get("namespace") or ""),
+                sandbox_id=str(item.get("sandboxId") or (row or {}).get("sandbox_id") or ""),
+                image_uri=str(item.get("image") or ""),
+                stored=row,
             )
         return data
     if data.get("id"):
         snapshot_id = str(data["id"])
         stored = load_snapshot_records([snapshot_id])
+        restore_images = load_snapshot_restore_images([snapshot_id])
+        row = stored.get(snapshot_id)
         apply_snapshot_view(
             data,
-            stored=stored.get(snapshot_id),
+            stored=row,
             registry=registry,
             namespace=namespace,
+            restore_image=restore_images.get(snapshot_id, ""),
+        )
+        backfill_snapshot_image(
+            snapshot_id=snapshot_id,
+            tenant_name=str(data.get("tenant") or (row or {}).get("tenant_name") or ""),
+            namespace=namespace or str((row or {}).get("namespace") or ""),
+            sandbox_id=str(data.get("sandboxId") or (row or {}).get("sandbox_id") or ""),
+            image_uri=str(data.get("image") or ""),
+            stored=row,
         )
     return data
 

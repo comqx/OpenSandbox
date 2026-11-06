@@ -92,6 +92,27 @@ def schedulable_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [node for node in nodes if node.get("ready") and not node.get("unschedulable")]
 
 
+def _public_node(node: dict[str, Any]) -> dict[str, Any] | None:
+    name = str(node.get("name") or "").strip()
+    if not name:
+        return None
+    taints: list[dict[str, str]] = []
+    for item in node.get("taints") or []:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").strip()
+        if not key:
+            continue
+        taints.append(
+            {
+                "key": key,
+                "value": str(item.get("value") or ""),
+                "effect": str(item.get("effect") or ""),
+            }
+        )
+    return {"name": name, "taints": taints}
+
+
 def resolve_preheat_tenant(
     payload: dict[str, Any],
     tenants_path: str,
@@ -226,7 +247,7 @@ class ImagePreheatService:
         return {
             "tenant": tenant,
             "namespace": namespace,
-            "nodes": [{"name": str(node.get("name") or "")} for node in nodes if node.get("name")],
+            "nodes": [item for item in (_public_node(node) for node in nodes) if item],
         }
 
     def start(self, payload: dict[str, Any], image_id: str, body: dict[str, Any]) -> dict[str, Any]:

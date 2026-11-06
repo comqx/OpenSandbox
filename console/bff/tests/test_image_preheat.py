@@ -23,11 +23,13 @@ from app.image_catalog import create_image, init_image_catalog
 from app.image_preheat import (
     ImagePreheatError,
     ImagePreheatService,
+    _public_node,
     build_preheat_pod,
     interpret_pod,
     resolve_preheat_tenant,
     schedulable_nodes,
 )
+from app.image_preheat_k8s import _node_view
 
 
 def _settings(tmp_path) -> Settings:
@@ -58,6 +60,31 @@ def test_schedulable_nodes_keep_ready_uncordoned_nodes():
         ]
     )
     assert [node["name"] for node in nodes] == ["ready"]
+
+
+def test_node_view_keeps_taints():
+    node = SimpleNamespace(
+        metadata=SimpleNamespace(name="node-a"),
+        status=SimpleNamespace(conditions=[SimpleNamespace(type="Ready", status="True")]),
+        spec=SimpleNamespace(
+            unschedulable=False,
+            taints=[
+                SimpleNamespace(key="dedicated", value="gpu", effect="NoSchedule"),
+                SimpleNamespace(key="node.kubernetes.io/unreachable", value=None, effect="NoExecute"),
+            ],
+        ),
+    )
+    assert _node_view(node)["taints"] == [
+        {"key": "dedicated", "value": "gpu", "effect": "NoSchedule"},
+        {"key": "node.kubernetes.io/unreachable", "value": "", "effect": "NoExecute"},
+    ]
+    assert _public_node(_node_view(node)) == {
+        "name": "node-a",
+        "taints": [
+            {"key": "dedicated", "value": "gpu", "effect": "NoSchedule"},
+            {"key": "node.kubernetes.io/unreachable", "value": "", "effect": "NoExecute"},
+        ],
+    }
 
 
 def test_resolve_preheat_tenant_scopes_the_session(tmp_path):

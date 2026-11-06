@@ -322,10 +322,21 @@ export interface PreheatNodeStatus {
   message: string;
 }
 
+export interface PreheatNodeTaint {
+  key: string;
+  value?: string;
+  effect?: string;
+}
+
+export interface PreheatNode {
+  name: string;
+  taints?: PreheatNodeTaint[];
+}
+
 export interface PreheatNodesResponse {
   tenant: string;
   namespace: string;
-  nodes: { name: string }[];
+  nodes: PreheatNode[];
 }
 
 export interface PreheatHistoryItem {
