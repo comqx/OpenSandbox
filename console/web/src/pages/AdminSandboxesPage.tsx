@@ -16,7 +16,7 @@ import { SearchOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { adminApi } from '../api/client';
 import { AdminTenantSelect, ALL_TENANTS, tenantFilterToQuery } from '../components/AdminTenantSelect';
@@ -27,6 +27,7 @@ import { formatDuration, SANDBOX_STATES, sandboxDisplayName } from '../utils/for
 import { sandboxShellPath } from '../utils/shellPath';
 
 export function AdminSandboxesPage() {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [idQuery, setIdQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<string | undefined>();
@@ -206,13 +207,15 @@ export function AdminSandboxesPage() {
             if (!snapshotTarget?.tenant) return;
             setSnapshotSubmitting(true);
             try {
-              await adminApi.createSnapshot(
+              const created = await adminApi.createSnapshot(
                 snapshotTarget.id,
                 snapshotTarget.tenant,
                 values.name?.trim() ? { name: values.name.trim() } : undefined,
               );
-              message.success('快照创建已提交');
+              message.success(created.id ? `快照 ${created.id} 已创建` : '快照已创建');
+              const tenant = snapshotTarget.tenant;
               setSnapshotTarget(null);
+              navigate(`/snapshots?tenant=${encodeURIComponent(tenant)}`);
             } catch (e) {
               message.error(e instanceof Error ? e.message : '创建失败');
             } finally {

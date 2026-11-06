@@ -15,6 +15,7 @@
 import { Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { AdminTenantSelect } from '../components/AdminTenantSelect';
 import { SandboxStateTag } from '../components/SemanticTags';
@@ -28,8 +29,9 @@ export function SnapshotsPage() {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Snapshot[]>([]);
   const [unavailable, setUnavailable] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
-  const [adminTenant, setAdminTenant] = useState<string>();
+  const adminTenant = user?.role === 'admin' ? searchParams.get('tenant') || undefined : undefined;
   const [sandboxOptions, setSandboxOptions] = useState<{ label: string; value: string }[]>([]);
   const [sandboxesLoading, setSandboxesLoading] = useState(false);
 
@@ -77,6 +79,23 @@ export function SnapshotsPage() {
   useEffect(() => {
     void load();
   }, [user?.role, adminTenant]);
+
+  useEffect(() => {
+    const pending = items.some(
+      (item) => item.status?.state === 'Creating' || item.status?.state === 'Deleting',
+    );
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      void load();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [items, user?.role, adminTenant]);
+
+  const selectAdminTenant = (tenant: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tenant', tenant);
+    setSearchParams(next);
+  };
 
   const onDelete = (id: string) => {
     Modal.confirm({
@@ -129,7 +148,7 @@ export function SnapshotsPage() {
       } else {
         await sandboxApi.createSnapshot(values.sandboxId.trim(), values.name ? { name: values.name } : undefined);
       }
-      message.success('Snapshot creation requested');
+      message.success('快照已创建，状态会在列表里更新');
       setCreateOpen(false);
       await load();
     } catch (e) {
@@ -142,8 +161,17 @@ export function SnapshotsPage() {
     { title: 'Name', dataIndex: 'name', render: (v) => v ?? '—' },
     { title: 'Source Sandbox', dataIndex: 'sourceSandboxId' },
     {
-      title: 'Status',
-      render: (_, r) => <SandboxStateTag state={r.status?.state} />,
+      title: '状态',
+      render: (_, r) => (
+        <span>
+          <SandboxStateTag state={r.status?.state} />
+          {r.status?.message ? (
+            <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+              {r.status.message}
+            </Typography.Text>
+          ) : null}
+        </span>
+      ),
     },
     {
       title: 'Created At',
@@ -171,7 +199,7 @@ export function SnapshotsPage() {
             <AdminTenantSelect
               includeAll={false}
               value={adminTenant}
-              onChange={setAdminTenant}
+              onChange={selectAdminTenant}
               placeholder="选择租户"
               width={220}
             />
@@ -185,7 +213,12 @@ export function SnapshotsPage() {
       </Space>
 
       {user?.role === 'admin' && !adminTenant && (
-        <Typography.Paragraph type="secondary">先选择租户，再从该租户的沙箱创建快照。</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">
+          先选择租户。未选择时列表保持为空，不代表没有生成快照。
+        </Typography.Paragraph>
+      )}
+      {user?.role === 'admin' && adminTenant && !loading && items.length === 0 && !unavailable && (
+        <Typography.Paragraph type="secondary">租户 {adminTenant} 还没有快照。</Typography.Paragraph>
       )}
 
       {unavailable && (
