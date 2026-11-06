@@ -22,11 +22,14 @@ export function ImagePreheatDialog({
   image,
   open,
   isAdmin,
+  lockedTenant,
   onClose,
 }: {
   image: SandboxImageCatalogItem | null;
   open: boolean;
   isAdmin: boolean;
+  /** When set, preheat runs in this tenant and the tenant picker stays hidden. */
+  lockedTenant?: string;
   onClose: () => void;
 }) {
   const [tenants, setTenants] = useState<{ name: string; namespace?: string }[]>([]);
@@ -56,13 +59,15 @@ export function ImagePreheatDialog({
     [image],
   );
 
+  const fixedTenant = isAdmin ? lockedTenant?.trim() : undefined;
+
   useEffect(() => {
     if (!open || !image) return;
-    setTenant(undefined);
+    setTenant(fixedTenant);
     setSelected([]);
     setNodeOptions([]);
     setLoadError(null);
-    if (isAdmin) {
+    if (isAdmin && !fixedTenant) {
       void adminApi
         .listTenants()
         .then((data) => setTenants(data.items ?? []))
@@ -71,14 +76,14 @@ export function ImagePreheatDialog({
         });
       return;
     }
-    void loadNodes(undefined);
-  }, [open, image, isAdmin, loadNodes]);
+    void loadNodes(fixedTenant);
+  }, [open, image, isAdmin, fixedTenant, loadNodes]);
 
   const start = async () => {
     if (!image) return;
     setStarting(true);
     try {
-      await imageCatalogApi.startPreheat(image.id, selected, isAdmin ? tenant : undefined);
+      await imageCatalogApi.startPreheat(image.id, selected, fixedTenant || (isAdmin ? tenant : undefined));
       message.success('已开始预热，可在预热历史里查看结果');
       onClose();
     } catch (error) {
@@ -105,7 +110,10 @@ export function ImagePreheatDialog({
         把这张镜像拉到勾选的节点上。提交后可以关掉窗口，到「预热历史」看每台节点是否成功。不会创建沙箱。
         {image ? ` ${image.imageUri}` : ''}
       </Typography.Paragraph>
-      {isAdmin && (
+      {fixedTenant && (
+        <Typography.Paragraph style={{ marginTop: 0 }}>租户：{fixedTenant}</Typography.Paragraph>
+      )}
+      {isAdmin && !fixedTenant && (
         <Select
           showSearch
           placeholder="选择租户"
@@ -129,7 +137,7 @@ export function ImagePreheatDialog({
         loading={loadingNodes}
         pagination={false}
         dataSource={nodeOptions}
-        locale={{ emptyText: isAdmin && !tenant ? '先选择租户' : '没有可调度的节点' }}
+        locale={{ emptyText: isAdmin && !fixedTenant && !tenant ? '先选择租户' : '没有可调度的节点' }}
         rowSelection={{
           selectedRowKeys: selected,
           onChange: (keys) => setSelected(keys.map(String)),

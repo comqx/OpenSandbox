@@ -59,6 +59,8 @@ Proxies Lifecycle; responses include BFF **`runtimeSummary`**.
 | GET | `/api/snapshots/{id}` |
 | DELETE | `/api/snapshots/{id}` |
 
+`POST /api/sandboxes/{id}/snapshots` accepts optional `description` (备注, up to 2000 characters). When `BFF_HISTORY_ENABLED` is on, the BFF stores that remark and the image address `<BFF_SNAPSHOT_IMAGE_REGISTRY>:<namespace>-<sandbox id>` in `console_sandbox_snapshots`. List and get responses fill `description` from that row and set `image` to the recorded address, or to the same address computed from the tenant namespace when the row is missing. `POST /api/snapshots/{id}/catalog-image` (admin: `POST /api/admin/snapshots/{id}/catalog-image?tenant=`) is accepted only when the snapshot state is `Ready`. It records the image in the catalog with `listed=false`, so the shared image list does not show it, then the console calls the existing catalog preheat routes. Admin preheat for that image stays on the snapshot's tenant.
+
 ### `runtimeSummary`
 
 ```json
@@ -91,6 +93,8 @@ Query **`tenant`** required for `{id}` read/write, diagnostics, monitor, and she
 ### Admin snapshots
 
 `GET/DELETE /api/admin/snapshots[/{id}]?tenant=`
+
+Admin create uses `POST /api/admin/sandboxes/{id}/snapshots?tenant=` with the same optional `description`. List and get merge the console snapshot row the same way as the tenant routes, using each tenant's namespace.
 
 ### Admin Kubernetes (read-only)
 

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { PlusOutlined } from '@ant-design/icons';
-import { Button, Select, Space, Table, Typography } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -30,6 +30,8 @@ export function SandboxListPage() {
   const [loading, setLoading] = useState(false);
   const [stateFilter, setStateFilter] = useState<string | undefined>();
   const [items, setItems] = useState<Sandbox[]>([]);
+  const [snapshotTarget, setSnapshotTarget] = useState<Sandbox | null>(null);
+  const [snapshotSubmitting, setSnapshotSubmitting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -84,7 +86,8 @@ export function SandboxListPage() {
       render: (v: string | undefined) => formatDateTime(v),
     },
     {
-      title: 'Actions',
+      title: '操作',
+      width: 220,
       render: (_, r) => (
         <Space>
           <Link to={`/sandboxes/${r.id}?tab=logs`}>日志</Link>
@@ -93,6 +96,15 @@ export function SandboxListPage() {
           ) : (
             <Typography.Text type="secondary">Shell</Typography.Text>
           )}
+          <Button
+            type="link"
+            size="small"
+            style={{ padding: 0 }}
+            disabled={r.status?.state !== 'Running'}
+            onClick={() => setSnapshotTarget(r)}
+          >
+            生成快照
+          </Button>
         </Space>
       ),
     },
@@ -127,6 +139,45 @@ export function SandboxListPage() {
         pagination={false}
         scroll={{ x: 'max-content' }}
       />
+      <Modal
+        title="生成快照"
+        open={snapshotTarget !== null}
+        onCancel={() => setSnapshotTarget(null)}
+        footer={null}
+        destroyOnClose
+      >
+        <Typography.Paragraph type="secondary">
+          {snapshotTarget ? sandboxDisplayName(snapshotTarget) : null}
+        </Typography.Paragraph>
+        <Form
+          layout="vertical"
+          onFinish={async (values: { description?: string }) => {
+            if (!snapshotTarget) return;
+            setSnapshotSubmitting(true);
+            try {
+              const description = values.description?.trim();
+              await sandboxApi.createSnapshot(
+                snapshotTarget.id,
+                description ? { description } : undefined,
+              );
+              message.success('快照已创建，镜像地址在快照镜像历史里');
+              setSnapshotTarget(null);
+              navigate('/snapshots');
+            } catch (e) {
+              message.error(e instanceof Error ? e.message : '创建失败');
+            } finally {
+              setSnapshotSubmitting(false);
+            }
+          }}
+        >
+          <Form.Item name="description" label="备注（可选）">
+            <Input.TextArea rows={3} placeholder="记录这次快照的用途" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={snapshotSubmitting}>
+            创建
+          </Button>
+        </Form>
+      </Modal>
     </div>
   );
 }

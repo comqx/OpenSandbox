@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     bff_history_reconcile_on_read: bool = False
     # Seconds between history reconcile polls. 0 disables the poller.
     bff_history_reconcile_interval_seconds: int = 600
+    # Repository without a tag. Snapshot images are recorded as <registry>:<namespace>-<sandbox id>.
+    bff_snapshot_image_registry: str = ""
 
     # Grafana embed (Console sandbox monitor + Admin system settings)
     bff_grafana_enabled: bool = False

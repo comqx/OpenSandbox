@@ -54,4 +54,4 @@ See [03-bff-api.md](./03-bff-api.md) and `/api/history/*`.
 
 ## Database permissions
 
-Role needs `SELECT, INSERT, UPDATE` on `sandbox_lifecycle_history`; snapshot counts may need `SELECT` on `snapshots`. The image catalog table is created by the BFF, so the same role needs `SELECT, INSERT, UPDATE, DELETE` on `console_sandbox_image_catalog`. `sandbox_resource_recommendation_runs` needs `SELECT, INSERT, UPDATE`: a run is inserted as `pending` and later updated with the result or error.
+Role needs `SELECT, INSERT, UPDATE` on `sandbox_lifecycle_history`; snapshot counts may need `SELECT` on `snapshots`. The image catalog table is created by the BFF, so the same role needs `SELECT, INSERT, UPDATE, DELETE` on `console_sandbox_image_catalog`. `console_sandbox_snapshots` stores the console snapshot remark and image address and needs `SELECT, INSERT, UPDATE, DELETE`. `sandbox_resource_recommendation_runs` needs `SELECT, INSERT, UPDATE`: a run is inserted as `pending` and later updated with the result or error.

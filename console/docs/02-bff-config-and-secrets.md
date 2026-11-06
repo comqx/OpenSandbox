@@ -42,6 +42,7 @@ In-cluster BFF needs [console-bff-rbac.example.yaml](../k8s/console-bff-rbac.exa
 | `BFF_HISTORY_DATABASE_URL` | empty | Same DB as server `[store.postgresql]`; see [07-sandbox-history.md](./07-sandbox-history.md) |
 | `BFF_HISTORY_RECONCILE_ON_READ` | `false` | When `true`, history API reads scan Lifecycle before responding. Leave `false`; the poller does the scan |
 | `BFF_HISTORY_RECONCILE_INTERVAL_SECONDS` | `600` | How often the BFF reconciles every tenant. `0` disables the poller. A past `expires_at` is the close time |
+| `BFF_SNAPSHOT_IMAGE_REGISTRY` | empty | Snapshot repository without a tag. The console records `<registry>:<namespace>-<sandbox id>` in `console_sandbox_snapshots` |
 
 ### Optional: sandbox image build context (PostgreSQL + OSS)
 

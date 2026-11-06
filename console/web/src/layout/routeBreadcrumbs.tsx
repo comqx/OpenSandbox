@@ -103,7 +103,7 @@ export function buildRouteBreadcrumbs(
   }
 
   if (pathname === '/snapshots') {
-    return [home, { title: '快照' }];
+    return [home, imageGroup, { title: '快照镜像历史' }];
   }
 
   if (pathname === '/pools') {

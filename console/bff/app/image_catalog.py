@@ -93,7 +93,59 @@ def catalog_meta() -> dict[str, Any]:
 
 
 def list_images() -> dict[str, Any]:
-    return {**catalog_meta(), "items": _load_items()}
+    visible = [_public_catalog_item(item) for item in _load_items() if item.get("listed", True) is not False]
+    return {**catalog_meta(), "items": visible}
+
+
+def get_image(image_id: str) -> dict[str, Any] | None:
+    """Return a catalog row, including snapshot images hidden from the shared list."""
+    return _find(image_id)
+
+
+def ensure_unlisted_image(image_uri: str, display_name: str, maintainer: str, actor: str) -> dict[str, Any]:
+    """Find or create a catalog row that preheat can use without showing it in the image list."""
+    _require_writable()
+    fields = _normalize_body(
+        {
+            "displayName": display_name,
+            "imageUri": image_uri,
+            "scenarios": ["快照"],
+            "systemPackages": [],
+            "runtimePackages": [],
+            "maintainer": maintainer,
+        },
+        partial=False,
+        actor=actor,
+    )
+    existing = _find_by_uri(fields["imageUri"])
+    if existing is not None:
+        return _public_catalog_item(existing)
+    _assert_unique_uri(fields["imageUri"])
+    now = _now()
+    row = {
+        "id": str(uuid.uuid4()),
+        "displayName": fields["displayName"],
+        "imageUri": fields["imageUri"],
+        "scenarios": fields["scenarios"],
+        "systemPackages": fields["systemPackages"],
+        "runtimePackages": fields["runtimePackages"],
+        "maintainer": fields["maintainer"],
+        "createdBy": actor,
+        "updatedBy": actor,
+        "createdAt": now,
+        "updatedAt": now,
+        "listed": False,
+    }
+    try:
+        saved = _insert(row)
+    except ImageCatalogError as exc:
+        if exc.status_code != 409:
+            raise
+        existing = _find_by_uri(fields["imageUri"])
+        if existing is None:
+            raise
+        return _public_catalog_item(existing)
+    return _public_catalog_item(saved)
 
 
 def create_image(body: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -112,9 +164,10 @@ def create_image(body: dict[str, Any], actor: str) -> dict[str, Any]:
         "updatedBy": actor,
         "createdAt": now,
         "updatedAt": now,
+        "listed": True,
     }
     _assert_unique_uri(row["imageUri"])
-    return _insert(row)
+    return _public_catalog_item(_insert(row))
 
 
 def update_image(image_id: str, body: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -128,7 +181,7 @@ def update_image(image_id: str, body: dict[str, Any], actor: str) -> dict[str, A
     saved = _update(image_id, merged)
     if saved is None:
         raise ImageCatalogError("NOT_FOUND", "镜像不存在", 404)
-    return saved
+    return _public_catalog_item(saved)
 
 
 def delete_image(image_id: str) -> None:
@@ -202,6 +255,17 @@ def _tags(value: Any, field: str) -> list[str]:
     if len(out) > _MAX_TAGS:
         raise ImageCatalogError("INVALID_IMAGE", f"{field} 最多 {_MAX_TAGS} 项")
     return out
+
+
+def _public_catalog_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in item.items() if key != "listed"}
+
+
+def _find_by_uri(image_uri: str) -> dict[str, Any] | None:
+    for item in _load_items():
+        if item.get("imageUri") == image_uri:
+            return item
+    return None
 
 
 def _assert_unique_uri(image_uri: str, exclude_id: str | None = None) -> None:

@@ -1,0 +1,123 @@
+# Copyright 2026 The OpenSandbox Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import pytest
+from fastapi.responses import JSONResponse, Response
+
+from app.config import Settings
+from app.image_catalog import get_image, init_image_catalog, list_images
+from app.snapshot_records import (
+    SnapshotRecordError,
+    apply_snapshot_view,
+    catalog_image_for_ready_snapshot,
+    description_from_body,
+    forget_snapshot_if_deleted,
+    snapshot_image_uri,
+)
+
+_SANDBOX_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def test_snapshot_image_uri_uses_namespace_and_sandbox_id():
+    assert (
+        snapshot_image_uri("hub.glodon.com/glodon-pub/snapshots", "geip", _SANDBOX_ID)
+        == f"hub.glodon.com/glodon-pub/snapshots:geip-{_SANDBOX_ID}"
+    )
+    assert snapshot_image_uri(" hub.example/snapshots/ ", "gdds", _SANDBOX_ID) == (
+        f"hub.example/snapshots:gdds-{_SANDBOX_ID}"
+    )
+    assert snapshot_image_uri("", "geip", _SANDBOX_ID) == ""
+
+
+def test_description_from_body():
+    assert description_from_body(None) == ""
+    assert description_from_body({"description": "  发布前  "}) == "发布前"
+    with pytest.raises(SnapshotRecordError):
+        description_from_body({"description": 1})
+    with pytest.raises(SnapshotRecordError):
+        description_from_body({"description": "x" * 2001})
+
+
+def test_apply_snapshot_view_prefers_stored_remark_and_default_image():
+    item = {"id": "snap-1", "sandboxId": _SANDBOX_ID, "image": "registry.example/other:tag"}
+    got = apply_snapshot_view(
+        item,
+        stored={
+            "description": "回滚点",
+            "image_uri": "",
+            "namespace": "geip",
+            "sandbox_id": _SANDBOX_ID,
+        },
+        registry="hub.glodon.com/glodon-pub/snapshots",
+        namespace="other",
+    )
+    assert got["description"] == "回滚点"
+    assert got["image"] == f"hub.glodon.com/glodon-pub/snapshots:geip-{_SANDBOX_ID}"
+
+
+def test_apply_snapshot_view_fills_image_without_a_stored_row():
+    item = {"id": "snap-1", "sourceSandboxId": _SANDBOX_ID}
+    got = apply_snapshot_view(
+        item,
+        stored=None,
+        registry="hub.glodon.com/glodon-pub/snapshots",
+        namespace="gdds",
+    )
+    assert got["sandboxId"] == _SANDBOX_ID
+    assert got["image"] == f"hub.glodon.com/glodon-pub/snapshots:gdds-{_SANDBOX_ID}"
+    assert "description" not in got
+
+
+def test_forget_snapshot_keeps_row_when_delete_fails(monkeypatch):
+    deleted: list[str] = []
+    monkeypatch.setattr(
+        "app.snapshot_records.delete_snapshot_record",
+        lambda snapshot_id: deleted.append(snapshot_id),
+    )
+    forget_snapshot_if_deleted("snap-1", JSONResponse(status_code=409, content={"code": "CONFLICT"}))
+    assert deleted == []
+    forget_snapshot_if_deleted("snap-1", Response(status_code=204))
+    forget_snapshot_if_deleted("snap-1", {"ok": True})
+    assert deleted == ["snap-1", "snap-1"]
+
+
+def test_catalog_image_requires_ready_snapshot(tmp_path):
+    init_image_catalog(
+        Settings(
+            tenants_toml_path="tenants.toml",
+            bff_session_secret="x" * 32,
+            bff_admin_token="token",
+            bff_history_enabled=False,
+            bff_image_catalog_path=str(tmp_path / "catalog.json"),
+        )
+    )
+    image = f"hub.example/snapshots:geip-{_SANDBOX_ID}"
+    with pytest.raises(SnapshotRecordError) as creating:
+        catalog_image_for_ready_snapshot(
+            {"status": {"state": "Creating"}, "image": image},
+            actor="geip",
+            maintainer="geip",
+        )
+    assert creating.value.code == "SNAPSHOT_NOT_READY"
+    assert list_images()["items"] == []
+
+    created = catalog_image_for_ready_snapshot(
+        {"status": {"state": "Ready"}, "image": image},
+        actor="geip",
+        maintainer="geip",
+    )
+    assert list_images()["items"] == []
+    stored = get_image(created["id"])
+    assert stored is not None
+    assert stored["listed"] is False
+    assert stored["imageUri"] == image

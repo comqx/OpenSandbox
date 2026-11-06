@@ -14,7 +14,6 @@
 
 import {
   AppstoreOutlined,
-  CameraOutlined,
   DatabaseOutlined,
   FileSearchOutlined,
   HomeOutlined,
@@ -93,6 +92,7 @@ export function AppLayout() {
         label: '沙箱镜像管理',
         children: [
           { key: '/images/list', label: '沙箱镜像列表' },
+          { key: '/snapshots', label: '快照镜像历史' },
           { key: '/history/images', label: '镜像运行统计' },
           { key: '/history/mirror-accel', label: '依赖包加速器' },
           { key: '/images/sandbox-build', label: '沙箱镜像制作' },
@@ -102,11 +102,6 @@ export function AppLayout() {
         key: '/history/usage',
         icon: <PieChartOutlined />,
         label: '用量分摊',
-      },
-      {
-        key: '/snapshots',
-        icon: <CameraOutlined />,
-        label: '快照',
       },
       ...(isAdmin
         ? [

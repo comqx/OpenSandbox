@@ -19,6 +19,8 @@ from app.image_catalog import (
     ImageCatalogError,
     create_image,
     delete_image,
+    ensure_unlisted_image,
+    get_image,
     init_image_catalog,
     list_images,
     update_image,
@@ -86,6 +88,36 @@ def test_rejects_image_uri_with_whitespace(tmp_path):
     with pytest.raises(ImageCatalogError) as exc:
         create_image({"displayName": "x", "imageUri": "bad image"}, "gcbp")
     assert exc.value.status_code == 400
+
+
+def test_unlisted_snapshot_image_stays_out_of_the_shared_list(tmp_path):
+    init_image_catalog(_settings(str(tmp_path / "catalog.json")))
+    public = create_image(
+        {"displayName": "Python", "imageUri": "hub.example.com/python:3.12"},
+        "gcbp",
+    )
+    hidden = ensure_unlisted_image(
+        "hub.example.com/snapshots:geip-sandbox",
+        "geip-sandbox",
+        "geip",
+        "geip",
+    )
+    again = ensure_unlisted_image(
+        "hub.example.com/snapshots:geip-sandbox",
+        "geip-sandbox",
+        "geip",
+        "geip",
+    )
+
+    assert "listed" not in public
+    assert again["id"] == hidden["id"]
+    assert [item["id"] for item in list_images()["items"]] == [public["id"]]
+    init_image_catalog(_settings(str(tmp_path / "catalog.json")))
+    assert [item["id"] for item in list_images()["items"]] == [public["id"]]
+    stored = get_image(hidden["id"])
+    assert stored is not None
+    assert stored["listed"] is False
+    assert stored["imageUri"] == "hub.example.com/snapshots:geip-sandbox"
 
 
 def test_readonly_without_store():

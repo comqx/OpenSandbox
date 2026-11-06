@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -164,6 +165,12 @@ def _ensure_schema(pool: ConnectionPool) -> None:
         )
         conn.execute(
             """
+            ALTER TABLE console_sandbox_image_catalog
+            ADD COLUMN IF NOT EXISTS listed BOOLEAN NOT NULL DEFAULT TRUE
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS sandbox_resource_recommendation_runs (
                 id TEXT PRIMARY KEY,
                 tenant_name TEXT,
@@ -293,10 +300,37 @@ def _ensure_schema(pool: ConnectionPool) -> None:
                 WHERE status = 'building'
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS console_sandbox_snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                tenant_name TEXT NOT NULL,
+                namespace TEXT NOT NULL,
+                sandbox_id TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                image_uri TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_console_sandbox_snapshots_sandbox
+                ON console_sandbox_snapshots (tenant_name, sandbox_id, created_at DESC)
+            """
+        )
 
 
 def history_pool_available() -> bool:
     return _pool is not None
+
+
+@contextmanager
+def history_connection():
+    if _pool is None:
+        raise RuntimeError("sandbox history database is not initialized")
+    with _pool.connection() as conn:
+        yield conn
 
 
 def load_platform_settings_from_db() -> dict[str, Any]:
@@ -368,6 +402,7 @@ def _image_catalog_api(row: dict[str, Any]) -> dict[str, Any]:
         "updatedBy": row.get("updated_by") or "",
         "createdAt": _iso_timestamp(row.get("created_at")),
         "updatedAt": _iso_timestamp(row.get("updated_at")),
+        "listed": row.get("listed", True) is not False,
     }
 
 
@@ -481,9 +516,9 @@ def insert_sandbox_image(row: dict[str, Any]) -> dict[str, Any]:
             """
             INSERT INTO console_sandbox_image_catalog (
                 id, display_name, image_uri, scenarios, system_packages, runtime_packages,
-                maintainer, created_by, updated_by
+                maintainer, created_by, updated_by, listed
             )
-            VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s, %s)
+            VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s, %s, %s)
             RETURNING *
             """,
             (
@@ -496,6 +531,7 @@ def insert_sandbox_image(row: dict[str, Any]) -> dict[str, Any]:
                 row["maintainer"],
                 row["createdBy"],
                 row["updatedBy"],
+                row.get("listed", True) is not False,
             ),
         ).fetchone()
     return _image_catalog_api(saved)

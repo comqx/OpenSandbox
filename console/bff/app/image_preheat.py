@@ -21,7 +21,7 @@ import uuid
 from typing import Any, Protocol
 
 from app.config import Settings
-from app.image_catalog import actor_label, list_images
+from app.image_catalog import actor_label, get_image
 from app.tenants import get_tenant_by_name
 
 PREHEAT_LABEL = "opensandbox.io/image-preheat"
@@ -185,10 +185,10 @@ def interpret_pod(pod: dict[str, Any]) -> dict[str, str]:
 
 
 def _catalog_image(image_id: str) -> dict[str, Any]:
-    for item in list_images().get("items") or []:
-        if item.get("id") == image_id:
-            return item
-    raise ImagePreheatError(404, "IMAGE_NOT_FOUND", "镜像不在目录中")
+    item = get_image(image_id)
+    if item is None:
+        raise ImagePreheatError(404, "IMAGE_NOT_FOUND", "镜像不在目录中")
+    return item
 
 
 def _node_names(body: dict[str, Any]) -> list[str]:

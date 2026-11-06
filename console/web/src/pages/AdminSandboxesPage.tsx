@@ -203,16 +203,17 @@ export function AdminSandboxesPage() {
         </Typography.Paragraph>
         <Form
           layout="vertical"
-          onFinish={async (values: { name?: string }) => {
+          onFinish={async (values: { description?: string }) => {
             if (!snapshotTarget?.tenant) return;
             setSnapshotSubmitting(true);
             try {
-              const created = await adminApi.createSnapshot(
+              const description = values.description?.trim();
+              await adminApi.createSnapshot(
                 snapshotTarget.id,
                 snapshotTarget.tenant,
-                values.name?.trim() ? { name: values.name.trim() } : undefined,
+                description ? { description } : undefined,
               );
-              message.success(created.id ? `快照 ${created.id} 已创建` : '快照已创建');
+              message.success('快照已创建，镜像地址在快照镜像历史里');
               const tenant = snapshotTarget.tenant;
               setSnapshotTarget(null);
               navigate(`/snapshots?tenant=${encodeURIComponent(tenant)}`);
@@ -223,8 +224,8 @@ export function AdminSandboxesPage() {
             }
           }}
         >
-          <Form.Item name="name" label="名称（可选）">
-            <Input placeholder="不填则由服务端生成" />
+          <Form.Item name="description" label="备注（可选）">
+            <Input.TextArea rows={3} placeholder="记录这次快照的用途" />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={snapshotSubmitting}>
             创建

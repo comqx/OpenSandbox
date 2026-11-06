@@ -197,6 +197,9 @@ export interface TenantUsageResponse {
 export interface Snapshot {
   id: string;
   name?: string;
+  description?: string;
+  image?: string;
+  sandboxId?: string;
   sourceSandboxId?: string;
   tenant?: string;
   status?: { state?: string; message?: string };

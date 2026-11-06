@@ -15,14 +15,34 @@
 import { Alert, Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
-import { AdminTenantSelect } from '../components/AdminTenantSelect';
-import { SandboxStateTag } from '../components/SemanticTags';
+import { AdminTenantSelect, ALL_TENANTS } from '../components/AdminTenantSelect';
+import { SandboxStateTag, TenantTag } from '../components/SemanticTags';
 import { ApiError, adminApi, sandboxApi, snapshotApi } from '../api/client';
-import type { Sandbox, Snapshot } from '../api/types';
+import type { Sandbox, SandboxImageCatalogItem, Snapshot } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { formatDateTime, sandboxDisplayName } from '../utils/format';
+import { ImagePreheatDialog } from './ImagePreheatDialog';
+import { ImagePreheatHistoryDialog } from './ImagePreheatHistoryDialog';
+
+function snapshotReady(row: Snapshot) {
+  return row.status?.state === 'Ready' && Boolean(row.image?.trim());
+}
+
+function snapshotCreateBody(values: { description?: string }) {
+  const description = values.description?.trim();
+  return description ? { description } : undefined;
+}
+
+function sandboxDetailPath(row: Snapshot, role?: string) {
+  const sandboxId = row.sandboxId ?? row.sourceSandboxId;
+  if (!sandboxId) return '';
+  if (role === 'admin' && row.tenant) {
+    return `/sandboxes/${encodeURIComponent(sandboxId)}?tenant=${encodeURIComponent(row.tenant)}`;
+  }
+  return `/sandboxes/${encodeURIComponent(sandboxId)}`;
+}
 
 export function SnapshotsPage() {
   const { user } = useAuth();
@@ -39,6 +59,34 @@ export function SnapshotsPage() {
   const selectedTenant = tenantFilter && tenantFilter !== ALL_TENANTS ? tenantFilter : undefined;
   const [sandboxOptions, setSandboxOptions] = useState<{ label: string; value: string }[]>([]);
   const [sandboxesLoading, setSandboxesLoading] = useState(false);
+  const [preheatImage, setPreheatImage] = useState<SandboxImageCatalogItem | null>(null);
+  const [preheatTenant, setPreheatTenant] = useState<string | undefined>();
+  const [historyImage, setHistoryImage] = useState<SandboxImageCatalogItem | null>(null);
+
+  const openCatalogPreheat = async (row: Snapshot, kind: 'start' | 'history') => {
+    if (!snapshotReady(row)) {
+      message.warning('快照完成后才能预热');
+      return;
+    }
+    if (user?.role === 'admin' && !row.tenant) {
+      message.error('这条快照没有租户，无法预热');
+      return;
+    }
+    try {
+      const item =
+        user?.role === 'admin'
+          ? await adminApi.snapshotCatalogImage(row.id, row.tenant || '')
+          : await snapshotApi.catalogImage(row.id);
+      if (kind === 'start') {
+        setPreheatTenant(row.tenant);
+        setPreheatImage(item);
+      } else {
+        setHistoryImage(item);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '打开预热失败');
+    }
+  };
 
   const load = async () => {
     if (user?.role === 'admin') {
@@ -154,17 +202,18 @@ export function SnapshotsPage() {
     if (user?.role !== 'admin' || selectedTenant) await loadSandboxes(selectedTenant);
   };
 
-  const onCreate = async (values: { sandboxId: string; tenant?: string; name?: string }) => {
+  const onCreate = async (values: { sandboxId: string; tenant?: string; description?: string }) => {
     try {
+      const body = snapshotCreateBody(values);
       if (user?.role === 'admin') {
         const tenant = values.tenant || selectedTenant;
         if (!tenant) {
           message.warning('请选择租户');
           return;
         }
-        await adminApi.createSnapshot(values.sandboxId.trim(), tenant, values.name ? { name: values.name } : undefined);
+        await adminApi.createSnapshot(values.sandboxId.trim(), tenant, body);
       } else {
-        await sandboxApi.createSnapshot(values.sandboxId.trim(), values.name ? { name: values.name } : undefined);
+        await sandboxApi.createSnapshot(values.sandboxId.trim(), body);
       }
       message.success('快照已创建，状态会在列表里更新');
       setCreateOpen(false);
@@ -185,9 +234,28 @@ export function SnapshotsPage() {
           } satisfies ColumnsType<Snapshot>[number],
         ]
       : []),
-    { title: 'ID', dataIndex: 'id' },
-    { title: 'Name', dataIndex: 'name', render: (v) => v ?? '—' },
-    { title: 'Source Sandbox', dataIndex: 'sourceSandboxId' },
+    { title: '备注', dataIndex: 'description', render: (v) => v ?? '—' },
+    {
+      title: '快照镜像',
+      dataIndex: 'image',
+      render: (image: string | undefined) =>
+        image ? (
+          <Typography.Text copyable ellipsis style={{ maxWidth: 360 }}>
+            {image}
+          </Typography.Text>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      title: '来源沙箱',
+      render: (_, row) => {
+        const sandboxId = row.sandboxId ?? row.sourceSandboxId;
+        const path = sandboxDetailPath(row, user?.role);
+        if (!sandboxId || !path) return '—';
+        return <Link to={path}>{sandboxId}</Link>;
+      },
+    },
     {
       title: '状态',
       render: (_, r) => (
@@ -209,9 +277,29 @@ export function SnapshotsPage() {
     {
       title: 'Actions',
       render: (_, r) => (
-        <Button danger size="small" onClick={() => onDelete(r.id)}>
-          Delete
-        </Button>
+        <Space size="small">
+          <Button
+            type="link"
+            size="small"
+            disabled={!snapshotReady(r)}
+            title={snapshotReady(r) ? undefined : '快照完成后才能预热'}
+            onClick={() => void openCatalogPreheat(r, 'start')}
+          >
+            节点预热
+          </Button>
+          <Button
+            type="link"
+            size="small"
+            disabled={!snapshotReady(r)}
+            title={snapshotReady(r) ? undefined : '快照完成后才能预热'}
+            onClick={() => void openCatalogPreheat(r, 'history')}
+          >
+            预热历史
+          </Button>
+          <Button danger size="small" onClick={() => onDelete(r.id)}>
+            删除
+          </Button>
+        </Space>
       ),
     },
   ];
@@ -220,7 +308,7 @@ export function SnapshotsPage() {
     <div>
       <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
         <Typography.Title level={4} style={{ margin: 0 }}>
-          Snapshots
+          快照镜像历史
         </Typography.Title>
         <Space>
           {user?.role === 'admin' && (
@@ -264,6 +352,18 @@ export function SnapshotsPage() {
       )}
 
       <Table rowKey="id" loading={loading} columns={columns} dataSource={items} pagination={false} />
+      <ImagePreheatDialog
+        image={preheatImage}
+        open={preheatImage !== null}
+        isAdmin={user?.role === 'admin'}
+        lockedTenant={user?.role === 'admin' ? preheatTenant : undefined}
+        onClose={() => setPreheatImage(null)}
+      />
+      <ImagePreheatHistoryDialog
+        image={historyImage}
+        open={historyImage !== null}
+        onClose={() => setHistoryImage(null)}
+      />
 
       <Modal
         title="创建快照"
@@ -295,8 +395,8 @@ export function SnapshotsPage() {
               notFoundContent="没有运行中的沙箱"
             />
           </Form.Item>
-          <Form.Item name="name" label="名称（可选）">
-            <Input placeholder="不填则由服务端生成" />
+          <Form.Item name="description" label="备注（可选）">
+            <Input.TextArea rows={3} placeholder="记录这次快照的用途" />
           </Form.Item>
           <Button type="primary" htmlType="submit" block>
             Create

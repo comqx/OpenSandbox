@@ -222,7 +222,7 @@ export const sandboxApi = {
       `/api/sandboxes/${encodeURIComponent(id)}/logs/archive${qs ? `?${qs}` : ''}`,
     );
   },
-  createSnapshot: (id: string, body?: { name?: string }) =>
+  createSnapshot: (id: string, body?: { name?: string; description?: string }) =>
     apiRequest<Snapshot>(`/api/sandboxes/${encodeURIComponent(id)}/snapshots`, {
       method: 'POST',
       body: JSON.stringify(body ?? {}),
@@ -289,7 +289,7 @@ export const adminApi = {
     apiRequest<Record<string, unknown>>(
       `/api/admin/sandboxes/${encodeURIComponent(id)}/endpoints/${port}?tenant=${encodeURIComponent(tenant)}`,
     ),
-  createSnapshot: (sandboxId: string, tenant: string, body?: { name?: string }) => {
+  createSnapshot: (sandboxId: string, tenant: string, body?: { name?: string; description?: string }) => {
     const params = new URLSearchParams({ tenant });
     return apiRequest<Snapshot>(
       `/api/admin/sandboxes/${encodeURIComponent(sandboxId)}/snapshots?${params}`,
@@ -306,6 +306,11 @@ export const adminApi = {
     apiRequest<void>(
       `/api/admin/snapshots/${encodeURIComponent(snapshotId)}?tenant=${encodeURIComponent(tenant)}`,
       { method: 'DELETE' },
+    ),
+  snapshotCatalogImage: (snapshotId: string, tenant: string) =>
+    apiRequest<SandboxImageCatalogItem>(
+      `/api/admin/snapshots/${encodeURIComponent(snapshotId)}/catalog-image?tenant=${encodeURIComponent(tenant)}`,
+      { method: 'POST' },
     ),
   k8sWorkloads: (query: Record<string, string | undefined>) => {
     const params = new URLSearchParams();
@@ -341,6 +346,10 @@ export const snapshotApi = {
   },
   remove: (id: string) =>
     apiRequest<void>(`/api/snapshots/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  catalogImage: (id: string) =>
+    apiRequest<SandboxImageCatalogItem>(`/api/snapshots/${encodeURIComponent(id)}/catalog-image`, {
+      method: 'POST',
+    }),
 };
 
 export const poolApi = {
