@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Button, Form, Input, Modal, Space, Table, Typography, message } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 
+import { AdminTenantSelect } from '../components/AdminTenantSelect';
 import { SandboxStateTag } from '../components/SemanticTags';
 import { ApiError, adminApi, sandboxApi, snapshotApi } from '../api/client';
-import type { Snapshot } from '../api/types';
+import type { Sandbox, Snapshot } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { formatDateTime } from '../utils/format';
+import { formatDateTime, sandboxDisplayName } from '../utils/format';
 
 export function SnapshotsPage() {
   const { user } = useAuth();
@@ -29,6 +30,8 @@ export function SnapshotsPage() {
   const [unavailable, setUnavailable] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [adminTenant, setAdminTenant] = useState<string>();
+  const [sandboxOptions, setSandboxOptions] = useState<{ label: string; value: string }[]>([]);
+  const [sandboxesLoading, setSandboxesLoading] = useState(false);
 
   const load = async () => {
     if (user?.role === 'admin') {
@@ -95,6 +98,26 @@ export function SnapshotsPage() {
     });
   };
 
+  const openCreate = async () => {
+    setCreateOpen(true);
+    if (user?.role !== 'admin' || !adminTenant) return;
+    setSandboxesLoading(true);
+    try {
+      const data = await adminApi.sandboxes({ tenant: adminTenant, pageSize: 200 });
+      setSandboxOptions(
+        (data.items ?? []).map((sandbox: Sandbox) => ({
+          value: sandbox.id,
+          label: `${sandboxDisplayName(sandbox)} · ${sandbox.status?.state ?? '未知'}`,
+        })),
+      );
+    } catch (e) {
+      setSandboxOptions([]);
+      message.error(e instanceof Error ? e.message : '加载沙箱失败');
+    } finally {
+      setSandboxesLoading(false);
+    }
+  };
+
   const onCreate = async (values: { sandboxId: string; name?: string }) => {
     try {
       if (user?.role === 'admin') {
@@ -145,23 +168,24 @@ export function SnapshotsPage() {
         </Typography.Title>
         <Space>
           {user?.role === 'admin' && (
-            <Input
-              placeholder="Tenant name"
-              style={{ width: 160 }}
+            <AdminTenantSelect
+              includeAll={false}
               value={adminTenant}
-              onChange={(e) => setAdminTenant(e.target.value || undefined)}
+              onChange={setAdminTenant}
+              placeholder="选择租户"
+              width={220}
             />
           )}
           {(user?.role === 'tenant' || (user?.role === 'admin' && adminTenant)) && (
-            <Button type="primary" onClick={() => setCreateOpen(true)}>
-              Create from Sandbox
+            <Button type="primary" onClick={() => void openCreate()}>
+              创建快照
             </Button>
           )}
         </Space>
       </Space>
 
       {user?.role === 'admin' && !adminTenant && (
-        <Typography.Paragraph type="secondary">Admins must select a tenant first so the BFF can use its Lifecycle key.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">先选择租户，再从该租户的沙箱创建快照。</Typography.Paragraph>
       )}
 
       {unavailable && (
@@ -172,13 +196,32 @@ export function SnapshotsPage() {
 
       <Table rowKey="id" loading={loading} columns={columns} dataSource={items} pagination={false} />
 
-      <Modal title="Create Snapshot from Sandbox" open={createOpen} onCancel={() => setCreateOpen(false)} footer={null}>
+      <Modal
+        title="创建快照"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        footer={null}
+        destroyOnClose
+      >
         <Form layout="vertical" onFinish={onCreate}>
-          <Form.Item name="sandboxId" label="Sandbox ID" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="name" label="Name (optional)">
-            <Input />
+          {user?.role === 'admin' ? (
+            <Form.Item name="sandboxId" label="沙箱" rules={[{ required: true, message: '请选择沙箱' }]}>
+              <Select
+                showSearch
+                loading={sandboxesLoading}
+                options={sandboxOptions}
+                optionFilterProp="label"
+                placeholder={sandboxesLoading ? '正在加载沙箱' : '选择要做快照的沙箱'}
+                notFoundContent="该租户下没有沙箱"
+              />
+            </Form.Item>
+          ) : (
+            <Form.Item name="sandboxId" label="沙箱 ID" rules={[{ required: true, whitespace: true, message: '请填写沙箱 ID' }]}>
+              <Input />
+            </Form.Item>
+          )}
+          <Form.Item name="name" label="名称（可选）">
+            <Input placeholder="不填则由服务端生成" />
           </Form.Item>
           <Button type="primary" htmlType="submit" block>
             Create

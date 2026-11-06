@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { SearchOutlined } from '@ant-design/icons';
-import { Alert, Input, Select, Space, Table, Typography } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -36,6 +36,8 @@ export function AdminSandboxesPage() {
   const [tenantErrors, setTenantErrors] = useState<
     { tenant: string; code: string; message: string }[]
   >([]);
+  const [snapshotTarget, setSnapshotTarget] = useState<Sandbox | null>(null);
+  const [snapshotSubmitting, setSnapshotSubmitting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -105,7 +107,7 @@ export function AdminSandboxesPage() {
     {
       title: '操作',
       key: 'actions',
-      width: 220,
+      width: 300,
       fixed: 'right',
       render: (_, r) => (
         <Space>
@@ -122,6 +124,15 @@ export function AdminSandboxesPage() {
           ) : (
             <Typography.Text type="secondary">Shell</Typography.Text>
           )}
+          <Button
+            type="link"
+            size="small"
+            style={{ padding: 0 }}
+            disabled={!r.tenant}
+            onClick={() => setSnapshotTarget(r)}
+          >
+            生成快照
+          </Button>
         </Space>
       ),
     },
@@ -177,6 +188,46 @@ export function AdminSandboxesPage() {
         pagination={false}
         scroll={{ x: 'max-content' }}
       />
+      <Modal
+        title="生成快照"
+        open={snapshotTarget !== null}
+        onCancel={() => setSnapshotTarget(null)}
+        footer={null}
+        destroyOnClose
+      >
+        <Typography.Paragraph type="secondary">
+          {snapshotTarget
+            ? `${sandboxDisplayName(snapshotTarget)} · ${snapshotTarget.tenant ?? ''}`
+            : null}
+        </Typography.Paragraph>
+        <Form
+          layout="vertical"
+          onFinish={async (values: { name?: string }) => {
+            if (!snapshotTarget?.tenant) return;
+            setSnapshotSubmitting(true);
+            try {
+              await adminApi.createSnapshot(
+                snapshotTarget.id,
+                snapshotTarget.tenant,
+                values.name?.trim() ? { name: values.name.trim() } : undefined,
+              );
+              message.success('快照创建已提交');
+              setSnapshotTarget(null);
+            } catch (e) {
+              message.error(e instanceof Error ? e.message : '创建失败');
+            } finally {
+              setSnapshotSubmitting(false);
+            }
+          }}
+        >
+          <Form.Item name="name" label="名称（可选）">
+            <Input placeholder="不填则由服务端生成" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={snapshotSubmitting}>
+            创建
+          </Button>
+        </Form>
+      </Modal>
     </div>
   );
 }
