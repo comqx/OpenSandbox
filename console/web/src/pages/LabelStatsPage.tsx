@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Card, Empty, Segmented, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Card, Empty, Select, Space, Spin, Tooltip, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -23,12 +23,7 @@ import { useAuth } from '../auth/AuthContext';
 import { AdminTenantSelect, ALL_TENANTS, tenantFilterToQuery } from '../components/AdminTenantSelect';
 import { CreatedTrendChart } from '../components/CreatedTrendChart';
 import { UsagePeriodFilterBar } from '../components/UsagePeriodFilterBar';
-import {
-  canUseCreatedDayBucket,
-  defaultCreatedBucket,
-  visibleLabelSeries,
-  type CreatedBucket,
-} from '../utils/createdTrend';
+import { canUseCreatedDayBucket, labelTotalColor, labelValueTotals, visibleLabelSeries } from '../utils/createdTrend';
 import { allTimeUsageRangeUtc, currentMonthRangeUtc, monthRangeToUsageQuery } from '../utils/usagePeriod';
 
 import './LabelStatsPage.css';
@@ -55,16 +50,8 @@ export function LabelStatsPage() {
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
 
-  const rangeKey = range ? `${range[0].toISOString()}|${range[1].toISOString()}` : 'all';
-  const [bucketState, setBucketState] = useState<{ key: string; bucket: CreatedBucket | null }>({
-    key: rangeKey,
-    bucket: null,
-  });
   const bucketRange = range ?? allTimeUsageRangeUtc();
   const dayAllowed = canUseCreatedDayBucket(bucketRange);
-  const bucketOverride = bucketState.key === rangeKey ? bucketState.bucket : null;
-  const bucket: CreatedBucket =
-    bucketOverride === 'day' && !dayAllowed ? 'month' : (bucketOverride ?? defaultCreatedBucket(bucketRange));
   const tenantQuery = isAdmin ? tenantFilterToQuery(tenantFilter) : undefined;
 
   useEffect(() => {
@@ -73,6 +60,16 @@ export function LabelStatsPage() {
 
   useEffect(() => {
     const seq = ++requestSeq.current;
+    if (!dayAllowed) {
+      setLoading(false);
+      setError(null);
+      setHistoryOff(false);
+      setKeys([]);
+      setSeries([]);
+      setPoints([]);
+      setTruncated(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     const query = monthRangeToUsageQuery(range ?? allTimeUsageRangeUtc());
@@ -81,7 +78,7 @@ export function LabelStatsPage() {
       try {
         const resp = await historyApi.labelStats({
           ...query,
-          bucket,
+          bucket: 'day',
           ...(tenantQuery ? { tenant: tenantQuery } : {}),
           ...(labelKey ? { labelKey } : {}),
         });
@@ -116,7 +113,7 @@ export function LabelStatsPage() {
         if (seq === requestSeq.current && !followUp) setLoading(false);
       }
     })();
-  }, [bucket, labelKey, range, tenantQuery]);
+  }, [dayAllowed, labelKey, range, tenantQuery]);
 
   useEffect(() => {
     if (labelValue && series.every((row) => row.label !== labelValue)) {
@@ -125,9 +122,10 @@ export function LabelStatsPage() {
   }, [labelValue, series]);
 
   const visible = useMemo(() => visibleLabelSeries(series, labelValue), [labelValue, series]);
+  const visibleLabels = useMemo(() => visible.map((row) => row.tenant), [visible]);
+  const valueTotals = useMemo(() => labelValueTotals(series, labelValue), [labelValue, series]);
   const totals = useMemo(() => seriesTotals(visible, points.length), [points.length, visible]);
   const hasCounts = totals.some((count) => count > 0);
-  const bucketTitle = bucket === 'day' ? '按天统计' : '按月统计';
 
   return (
     <div>
@@ -137,7 +135,7 @@ export function LabelStatsPage() {
             标签统计
           </Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            按创建时间计数。选一个标签键后，每个值是一条系列。没有这个键的沙箱不计入。
+            按创建时间按天计数。选一个标签键后，每个值是一条系列。没有这个键的沙箱不计入。
           </Typography.Paragraph>
         </div>
         {isAdmin && <AdminTenantSelect value={tenantFilter} onChange={setTenantFilter} width={220} />}
@@ -163,14 +161,6 @@ export function LabelStatsPage() {
             includeRollingDays
             allTimeLabel="历史累计"
           />
-          <Segmented
-            value={bucket}
-            onChange={(value) => setBucketState({ key: rangeKey, bucket: value as CreatedBucket })}
-            options={[
-              { label: '按天', value: 'day', disabled: !dayAllowed },
-              { label: '按月', value: 'month' },
-            ]}
-          />
           <Select
             showSearch
             placeholder="标签键"
@@ -193,39 +183,59 @@ export function LabelStatsPage() {
           <Link to="/history/sandboxes">查看申请历史 →</Link>
         </Space>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 12 }}>
-          值超过 8 个时，图里保留前 7 个，其余并入「其他」。下拉仍可单独查看被合并的值。
+          上方合计是当前筛选出的每个值。值超过 8 个时，图里保留前 7 个，其余并入「其他」。下拉仍可单独查看被合并的值。
           {truncated ? ' 创建数最多的 50 个值之外的部分已并入「其他」，不能再单独选出。' : ''}
-          {!dayAllowed ? ' 区间超过 120 天时只提供按月。' : ''}
+          {!dayAllowed ? ' 区间超过 120 天时无法按天统计。' : ''}
         </Typography.Paragraph>
       </Card>
 
       <Spin spinning={loading}>
         {loading ? (
           <div style={{ minHeight: 240 }} />
+        ) : !dayAllowed ? (
+          <Empty description="按天统计最多 120 天，请缩短时间范围" />
         ) : !labelKey || !keys.length ? (
           <Empty description={historyOff ? '历史统计未启用' : '该区间没有带标签的沙箱'} />
         ) : !hasCounts ? (
           <Empty description="这些沙箱没有这个标签键" />
         ) : (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Card title={bucketTitle}>
-              <CreatedTrendChart
-                className="label-stats-chart"
-                points={points}
-                series={visible}
-                totals={totals}
-                bucket={bucket}
-                showTotal={visible.length > 1}
-              />
+            <Card title="标签指标统计">
+              <div className="label-stats-totals">
+                {valueTotals.map((item) => {
+                  const color = labelTotalColor(item.label, visibleLabels);
+                  const folded = !visibleLabels.includes(item.label);
+                  const card = (
+                    <Card
+                      key={item.label}
+                      size="small"
+                      className="label-stats-total-card"
+                      style={{ borderTop: `3px solid ${color}` }}
+                    >
+                      <div className="label-stats-total-key">{labelKey}</div>
+                      <div className="label-stats-total-value">{item.label}</div>
+                      <div className="label-stats-total-count" style={{ color }}>
+                        {item.total}
+                      </div>
+                    </Card>
+                  );
+                  return folded ? (
+                    <Tooltip key={item.label} title="此值已并入下方柱状图的「其他」">
+                      {card}
+                    </Tooltip>
+                  ) : (
+                    card
+                  );
+                })}
+              </div>
             </Card>
-            <Card title="创建趋势">
+            <Card title="按天统计">
               <CreatedTrendChart
                 className="label-stats-chart"
-                variant="line"
                 points={points}
                 series={visible}
                 totals={totals}
-                bucket={bucket}
+                bucket="day"
                 showTotal={visible.length > 1}
               />
             </Card>

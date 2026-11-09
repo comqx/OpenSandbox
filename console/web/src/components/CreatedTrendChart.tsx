@@ -19,29 +19,11 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef } from 'react';
 
-import type { CreatedBucket, CreatedSeriesRow } from '../utils/createdTrend';
+import { CREATED_SERIES_COLORS, createdSeriesColor, type CreatedBucket, type CreatedSeriesRow } from '../utils/createdTrend';
 
 echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
-const TENANT_COLORS = [
-  '#1677ff',
-  '#2f54eb',
-  '#722ed1',
-  '#13c2c2',
-  '#52c41a',
-  '#fa8c16',
-  '#faad14',
-  '#eb2f96',
-];
-
 const TOTAL_COLOR = '#10239e';
-
-function tenantColor(tenant: string): string {
-  if (tenant === '其他') return '#8c8c8c';
-  let hash = 0;
-  for (let i = 0; i < tenant.length; i++) hash = (hash * 31 + tenant.charCodeAt(i)) >>> 0;
-  return TENANT_COLORS[hash % TENANT_COLORS.length];
-}
 
 function axisLabel(point: string, bucket: CreatedBucket): string {
   return bucket === 'day' ? point.slice(5) : point;
@@ -64,7 +46,7 @@ function buildOption(
           data: row.counts,
           symbol: 'circle',
           symbolSize: 6,
-          itemStyle: { color: tenantColor(row.tenant) },
+          itemStyle: { color: createdSeriesColor(row.tenant) },
         }
       : {
           id: `series:${index}:${row.tenant}`,
@@ -73,7 +55,7 @@ function buildOption(
           stack: 'created',
           data: row.counts,
           barMaxWidth: 28,
-          itemStyle: { color: tenantColor(row.tenant) },
+          itemStyle: { color: createdSeriesColor(row.tenant) },
           emphasis: { focus: 'series' as const },
         },
   );
@@ -93,7 +75,7 @@ function buildOption(
       ]
     : [];
   return {
-    color: TENANT_COLORS,
+    color: CREATED_SERIES_COLORS,
     tooltip: { trigger: 'axis', axisPointer: { type: variant === 'line' ? 'line' : 'shadow' } },
     legend: { type: 'scroll', top: 0 },
     grid: { left: 48, right: 16, top: 48, bottom: 28 },

@@ -25,6 +25,33 @@ export const CREATED_TREND_DAY_MAX = 120;
 /** Named stacks before the rest fold into 其他. Eight or fewer stay as-is. */
 export const CREATED_TREND_NAMED_TENANTS = 7;
 
+/** Palette shared by created-trend bars and the label total cards. */
+export const CREATED_SERIES_COLORS = [
+  '#1677ff',
+  '#2f54eb',
+  '#722ed1',
+  '#13c2c2',
+  '#52c41a',
+  '#fa8c16',
+  '#faad14',
+  '#eb2f96',
+];
+
+export const CREATED_SERIES_OTHER_COLOR = '#8c8c8c';
+
+export function createdSeriesColor(name: string): string {
+  if (name === '其他') return CREATED_SERIES_OTHER_COLOR;
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return CREATED_SERIES_COLORS[hash % CREATED_SERIES_COLORS.length];
+}
+
+/** A value drawn as its own bar keeps that color. One folded into 其他 uses the gray bar. */
+export function labelTotalColor(label: string, visibleLabels: string[]): string {
+  if (visibleLabels.includes(label)) return createdSeriesColor(label);
+  return createdSeriesColor('其他');
+}
+
 export interface CreatedSeriesRow {
   tenant: string;
   counts: number[];
@@ -46,6 +73,17 @@ export function canUseCreatedDayBucket(range: [Dayjs, Dayjs] | null): boolean {
 
 function seriesTotal(row: CreatedSeriesRow): number {
   return row.counts.reduce((sum, count) => sum + count, 0);
+}
+
+export function labelValueTotals(
+  series: { label: string; counts: number[] }[],
+  labelValue?: string,
+): { label: string; total: number }[] {
+  const rows = labelValue ? series.filter((row) => row.label === labelValue) : series;
+  return rows.map((row) => ({
+    label: row.label,
+    total: row.counts.reduce((sum, count) => sum + count, 0),
+  }));
 }
 
 export function visibleLabelSeries(

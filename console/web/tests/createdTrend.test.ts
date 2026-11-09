@@ -21,7 +21,10 @@ import utc from 'dayjs/plugin/utc.js';
 import {
   canUseCreatedDayBucket,
   collapseCreatedSeries,
+  createdSeriesColor,
   defaultCreatedBucket,
+  labelTotalColor,
+  labelValueTotals,
   visibleLabelSeries,
 } from '../src/utils/createdTrend.ts';
 
@@ -82,6 +85,30 @@ test('a real 其他 series in the top seven absorbs the folded tail', () => {
   assert.equal(collapsed.filter((row) => row.tenant === '其他').length, 1);
   assert.deepEqual(collapsed[0].counts, [100 + 2 + 1]);
   assert.deepEqual(series[0].counts, [100]);
+});
+
+test('label value totals sum each filtered value and keep a single selected value', () => {
+  const series = [
+    { label: 'prod', counts: [2, 3] },
+    { label: 'staging', counts: [1, 0] },
+    { label: 'dev', counts: [4] },
+  ];
+  assert.deepEqual(labelValueTotals(series), [
+    { label: 'prod', total: 5 },
+    { label: 'staging', total: 1 },
+    { label: 'dev', total: 4 },
+  ]);
+  assert.deepEqual(labelValueTotals(series, 'dev'), [{ label: 'dev', total: 4 }]);
+  assert.deepEqual(labelValueTotals(series, 'missing'), []);
+});
+
+test('label total color matches a named bar and uses 其他 gray when that value is folded', () => {
+  assert.equal(createdSeriesColor('其他'), '#8c8c8c');
+  assert.equal(createdSeriesColor('prod'), createdSeriesColor('prod'));
+  assert.notEqual(createdSeriesColor('prod'), '#8c8c8c');
+  assert.equal(labelTotalColor('prod', ['prod', '其他']), createdSeriesColor('prod'));
+  assert.equal(labelTotalColor('tail', ['prod', '其他']), '#8c8c8c');
+  assert.equal(labelTotalColor('tail', ['tail']), createdSeriesColor('tail'));
 });
 
 test('label value filter keeps one series and skips the chart collapse', () => {
