@@ -19,7 +19,7 @@ This guide is the **published entry point**. Detailed BFF configuration, API not
 
 ## Relation to OSEP-0006
 
-[OSEP-0006](../community/oseps.md) describes a phased console and server-side auth. The in-tree implementation is a **BFF adjunct**:
+[OSEP-0006](https://github.com/opensandbox-group/OpenSandbox/blob/main/oseps/0006-developer-console.md) describes a phased console and server-side auth. The in-tree implementation is a **BFF adjunct**:
 
 - Tenant **API keys** and **`BFF_ADMIN_TOKEN`** stay on the server/BFF; the SPA uses **httpOnly cookies**.
 - Optional **`store.lifecycle_audit`** on the lifecycle server ([`server/configuration.md`](https://github.com/opensandbox-group/OpenSandbox/blob/main/server/configuration.md)) can write PostgreSQL history rows consumed by the console BFF.
