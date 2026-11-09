@@ -25,6 +25,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { PoolsPage } from './pages/PoolsPage';
 import { SandboxCreatePage } from './pages/SandboxCreatePage';
 import { SandboxDetailPage } from './pages/SandboxDetailPage';
+import { LabelStatsPage } from './pages/LabelStatsPage';
 import { SandboxHistoryPage } from './pages/SandboxHistoryPage';
 import { SandboxResourceRecommendationPage } from './pages/SandboxResourceRecommendationPage';
 import { MirrorAccelPage } from './pages/MirrorAccelPage';
@@ -85,6 +86,7 @@ export default function App() {
               <Route path="sandboxes/new" element={<SandboxCreatePage />} />
               <Route path="sandboxes/:id/shell" element={<SandboxShellPage />} />
               <Route path="history/sandboxes" element={<SandboxHistoryPage />} />
+              <Route path="history/label-stats" element={<LabelStatsPage />} />
               <Route path="history/resource-recommendations" element={<SandboxResourceRecommendationPage />} />
               <Route
                 path="history/resource-recommendations/:runId"

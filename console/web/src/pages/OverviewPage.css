@@ -109,7 +109,7 @@ limitations under the License.
 
 .overview-live-stats {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
   align-items: stretch;
 }
 
@@ -143,6 +143,14 @@ limitations under the License.
   border-left-color: #d9d9d9;
 }
 
+.overview-live-stat--paused-active {
+  border-left-color: #13c2c2;
+}
+
+.overview-live-stat--paused:not(.overview-live-stat--paused-active) {
+  border-left-color: #d9d9d9;
+}
+
 .overview-live-stat-head {
   display: flex;
   align-items: center;
@@ -169,6 +177,11 @@ limitations under the License.
 .overview-live-stat-icon--green {
   background: #f6ffed;
   color: #52c41a;
+}
+
+.overview-live-stat-icon--cyan {
+  background: #e6fffb;
+  color: #13c2c2;
 }
 
 .overview-live-stat-icon--muted {
@@ -207,6 +220,10 @@ limitations under the License.
 
 .overview-live-stat-value--green {
   color: #389e0d;
+}
+
+.overview-live-stat-value--cyan {
+  color: #08979c;
 }
 
 .overview-live-stat-value--muted {

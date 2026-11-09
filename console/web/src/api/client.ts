@@ -538,6 +538,24 @@ export const historyApi = {
     if (query.tenant) params.set('tenant', query.tenant);
     return apiRequest<import('./types').CreatedSeriesResponse>(`/api/history/created-series?${params}`);
   },
+  labelStats: (query: {
+    from: string;
+    to: string;
+    bucket: 'day' | 'month';
+    tenant?: string;
+    labelKey?: string;
+    labelValue?: string;
+  }) => {
+    const params = new URLSearchParams({
+      from: query.from,
+      to: query.to,
+      bucket: query.bucket,
+    });
+    if (query.tenant) params.set('tenant', query.tenant);
+    if (query.labelKey) params.set('labelKey', query.labelKey);
+    if (query.labelValue) params.set('labelValue', query.labelValue);
+    return apiRequest<import('./types').LabelStatsResponse>(`/api/history/label-stats?${params}`);
+  },
   stats: (query?: { tenant?: string; from?: string; to?: string }) => {
     const params = new URLSearchParams();
     if (query?.tenant) params.set('tenant', query.tenant);

@@ -120,6 +120,24 @@ export interface CreatedSeriesResponse {
   period?: { from?: string; to?: string };
 }
 
+export interface LabelStatsSeriesRow {
+  label: string;
+  counts: number[];
+}
+
+export interface LabelStatsResponse {
+  enabled?: boolean;
+  bucket?: 'day' | 'month';
+  labelKey?: string | null;
+  keys?: string[];
+  truncated?: boolean;
+  points?: string[];
+  series?: LabelStatsSeriesRow[];
+  totals?: number[];
+  asOf?: string;
+  period?: { from?: string; to?: string };
+}
+
 export interface SandboxHistoryStats {
   enabled?: boolean;
   totalRecords?: number;

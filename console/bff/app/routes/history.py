@@ -230,6 +230,60 @@ async def created_series(
     )
 
 
+@router.get("/label-stats")
+async def label_stats(
+    request: Request,
+    payload: dict = Depends(get_session_payload),
+) -> dict[str, Any]:
+    _history_disabled()
+    settings = get_settings()
+    if payload.get("role") == "admin":
+        require_admin_session(payload)
+        tenant_filter = request.query_params.get("tenant")
+    else:
+        require_tenant_session(payload)
+        tenant_filter = str(payload.get("tenant"))
+
+    period_from = _parse_period_param(request.query_params.get("from"), "from")
+    period_to = _parse_period_param(request.query_params.get("to"), "to")
+    if period_from >= period_to:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PERIOD", "message": "from must be before to"},
+        )
+    bucket = (request.query_params.get("bucket") or "day").strip().lower()
+    try:
+        bucket = store._validate_created_bucket(bucket, period_from, period_to)
+        label_key, label_value = store._normalize_label_stat_filters(
+            request.query_params.get("labelKey"),
+            request.query_params.get("labelValue"),
+        )
+    except ValueError as exc:
+        code = "INVALID_BUCKET" if "bucket" in str(exc) else "INVALID_LABEL"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": code, "message": str(exc)},
+        ) from exc
+
+    if (
+        request.query_params.get("reconcile", "true").lower() != "false"
+        and settings.bff_history_reconcile_on_read
+    ):
+        tenants = reconcile.tenants_for_reconcile(settings, payload, tenant_filter)
+        await reconcile.sync_with_lifecycle(settings, tenants=tenants)
+
+    return await asyncio.to_thread(
+        store.label_stats,
+        settings,
+        tenant_name=tenant_filter,
+        period_from=period_from,
+        period_to=period_to,
+        bucket=bucket,
+        label_key=label_key,
+        label_value=label_value,
+    )
+
+
 @router.get("/images/stats")
 async def image_statistics(
     request: Request,

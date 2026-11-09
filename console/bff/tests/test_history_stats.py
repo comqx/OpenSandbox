@@ -16,8 +16,10 @@ from datetime import datetime, timezone
 
 from app.history.store import (
     _aggregate_created_series,
+    _aggregate_label_stats,
     _aggregate_period_history_stats,
     _explicit_cpu_memory,
+    _normalize_label_stat_filters,
     _validate_created_bucket,
 )
 
@@ -170,6 +172,162 @@ def test_created_day_bucket_rejects_span_over_120_days():
         )
         == "month"
     )
+
+
+def test_label_stats_groups_by_key_and_skips_rows_missing_it():
+    period_from = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    period_to = datetime(2026, 11, 4, tzinfo=timezone.utc)
+    rows = [
+        {
+            "created_at": datetime(2026, 11, 1, 2, tzinfo=timezone.utc),
+            "metadata": {"team": "platform", "env": "prod"},
+        },
+        {
+            "created_at": datetime(2026, 11, 1, 8, tzinfo=timezone.utc),
+            "metadata": {"team": "ml"},
+        },
+        {
+            "created_at": datetime(2026, 11, 3, 1, tzinfo=timezone.utc),
+            "metadata": {"team": "platform"},
+        },
+        {
+            "created_at": datetime(2026, 11, 2, 1, tzinfo=timezone.utc),
+            "metadata": {"env": "dev"},
+        },
+        {
+            "created_at": datetime(2026, 11, 2, 2, tzinfo=timezone.utc),
+            "metadata": {"team": "  "},
+        },
+        {
+            "created_at": datetime(2026, 10, 31, 23, tzinfo=timezone.utc),
+            "metadata": {"team": "outside", "stale": "yes"},
+        },
+        {
+            "created_at": datetime(2026, 11, 1, 4, tzinfo=timezone.utc),
+            "metadata": {},
+            "create_request": {"metadata": {"team": "ml"}},
+        },
+    ]
+
+    keys_only = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+    )
+    assert keys_only["keys"] == ["env", "team"]
+    assert keys_only["series"] == []
+    assert keys_only["points"] == []
+
+    stats = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+        label_key="team",
+    )
+    assert stats["points"] == ["2026-11-01", "2026-11-02", "2026-11-03"]
+    assert stats["totals"] == [3, 0, 1]
+    assert stats["series"] == [
+        {"label": "ml", "counts": [2, 0, 0]},
+        {"label": "platform", "counts": [1, 0, 1]},
+    ]
+    assert stats["truncated"] is False
+
+    narrowed = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+        label_key="team",
+        label_value="platform",
+    )
+    assert narrowed["series"] == [{"label": "platform", "counts": [1, 0, 1]}]
+    assert narrowed["totals"] == [1, 0, 1]
+    assert narrowed["keys"] == ["env", "team"]
+
+
+def test_label_stats_folds_values_past_the_cap_into_other():
+    period_from = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    period_to = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    rows = [
+        {
+            "created_at": datetime(2026, 11, 1, tzinfo=timezone.utc),
+            "metadata": {"team": f"t{index:02d}"},
+        }
+        for index in range(51)
+    ]
+    rows.append(
+        {
+            "created_at": datetime(2026, 11, 1, tzinfo=timezone.utc),
+            "metadata": {"team": "t00"},
+        }
+    )
+
+    stats = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+        label_key="team",
+    )
+
+    assert stats["truncated"] is True
+    assert len(stats["series"]) == 51
+    assert stats["series"][0] == {"label": "t00", "counts": [2]}
+    assert stats["series"][-1]["label"] == "其他"
+    assert stats["series"][-1]["counts"] == [1]
+    assert stats["totals"] == [52]
+
+
+def test_label_stat_filters_keep_exact_nonblank_text():
+    assert _normalize_label_stat_filters(" team ", " ml ") == (" team ", " ml ")
+    assert _normalize_label_stat_filters(None, "  ") == (None, None)
+    period_from = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    period_to = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    rows = [
+        {
+            "created_at": datetime(2026, 11, 1, tzinfo=timezone.utc),
+            "metadata": {"team": " prod "},
+        },
+        {
+            "created_at": datetime(2026, 11, 1, 1, tzinfo=timezone.utc),
+            "metadata": {"team": "prod"},
+        },
+    ]
+    exact = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+        label_key="team",
+        label_value=" prod ",
+    )
+    assert exact["series"] == [{"label": " prod ", "counts": [1]}]
+    plain = _aggregate_label_stats(
+        rows,
+        period_from=period_from,
+        period_to=period_to,
+        bucket="day",
+        label_key="team",
+        label_value="prod",
+    )
+    assert plain["series"] == [{"label": "prod", "counts": [1]}]
+
+
+def test_label_stat_filters_reject_value_without_key_and_overlong_input():
+    try:
+        _normalize_label_stat_filters(None, "ml")
+    except ValueError as exc:
+        assert "labelKey" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+    try:
+        _normalize_label_stat_filters("k" * 129, None)
+    except ValueError as exc:
+        assert "128" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
 
 
 def test_explicit_cpu_memory_does_not_invent_defaults():

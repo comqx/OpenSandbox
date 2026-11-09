@@ -22,6 +22,7 @@ import {
   canUseCreatedDayBucket,
   collapseCreatedSeries,
   defaultCreatedBucket,
+  visibleLabelSeries,
 } from '../src/utils/createdTrend.ts';
 
 dayjs.extend(utc);
@@ -66,4 +67,29 @@ test('more than eight tenants collapse to the top seven plus 其他', () => {
 
   const eight = series.slice(0, 8);
   assert.equal(collapseCreatedSeries(eight).length, 8);
+});
+
+test('a real 其他 series in the top seven absorbs the folded tail', () => {
+  const series = [
+    { tenant: '其他', counts: [100] },
+    ...Array.from({ length: 8 }, (_, i) => ({ tenant: `a${i}`, counts: [8 - i] })),
+  ];
+  const collapsed = collapseCreatedSeries(series);
+  assert.deepEqual(
+    collapsed.map((row) => row.tenant),
+    ['其他', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5'],
+  );
+  assert.equal(collapsed.filter((row) => row.tenant === '其他').length, 1);
+  assert.deepEqual(collapsed[0].counts, [100 + 2 + 1]);
+  assert.deepEqual(series[0].counts, [100]);
+});
+
+test('label value filter keeps one series and skips the chart collapse', () => {
+  const series = Array.from({ length: 9 }, (_, i) => ({
+    label: `v${i}`,
+    counts: [10 - i],
+  }));
+  assert.equal(visibleLabelSeries(series).length, 8);
+  assert.deepEqual(visibleLabelSeries(series, 'v8'), [{ tenant: 'v8', counts: [2] }]);
+  assert.deepEqual(visibleLabelSeries(series, 'missing'), []);
 });

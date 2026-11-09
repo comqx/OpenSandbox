@@ -48,6 +48,15 @@ function seriesTotal(row: CreatedSeriesRow): number {
   return row.counts.reduce((sum, count) => sum + count, 0);
 }
 
+export function visibleLabelSeries(
+  series: { label: string; counts: number[] }[],
+  labelValue?: string,
+): CreatedSeriesRow[] {
+  const mapped = series.map((row) => ({ tenant: row.label, counts: row.counts }));
+  if (labelValue) return mapped.filter((row) => row.tenant === labelValue);
+  return collapseCreatedSeries(mapped);
+}
+
 export function collapseCreatedSeries(
   series: CreatedSeriesRow[],
   named = CREATED_TREND_NAMED_TENANTS,
@@ -64,5 +73,16 @@ export function collapseCreatedSeries(
   const other = Array.from({ length: width }, (_, index) =>
     rest.reduce((sum, row) => sum + (row.counts[index] ?? 0), 0),
   );
+  const existingOther = head.findIndex((row) => row.tenant === '其他');
+  if (existingOther >= 0) {
+    return head.map((row, index) =>
+      index === existingOther
+        ? {
+            tenant: row.tenant,
+            counts: Array.from({ length: width }, (_, slot) => (row.counts[slot] ?? 0) + other[slot]),
+          }
+        : row,
+    );
+  }
   return [...head, { tenant: '其他', counts: other }];
 }

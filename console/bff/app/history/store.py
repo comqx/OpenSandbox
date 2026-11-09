@@ -665,12 +665,9 @@ def _sandbox_id_where(alias: str, query: str | None) -> tuple[str, list[Any]]:
     )
 
 
-def _label_where(alias: str, query: str | None) -> tuple[str, list[Any]]:
-    """SQL equivalent of _metadata_matches_label, including create_request fallback."""
-    terms = _label_terms(query)
-    if not terms:
-        return "", []
-    meta_expr = f"""
+def _metadata_json_sql(alias: str) -> str:
+    """Resolved label map: stored metadata, else create_request.metadata."""
+    return f"""
         CASE
             WHEN jsonb_typeof({alias}.metadata) = 'object'
                  AND {alias}.metadata <> '{{}}'::jsonb
@@ -680,6 +677,14 @@ def _label_where(alias: str, query: str | None) -> tuple[str, list[Any]]:
             ELSE '{{}}'::jsonb
         END
     """
+
+
+def _label_where(alias: str, query: str | None) -> tuple[str, list[Any]]:
+    """SQL equivalent of _metadata_matches_label, including create_request fallback."""
+    terms = _label_terms(query)
+    if not terms:
+        return "", []
+    meta_expr = _metadata_json_sql(alias)
     clauses: list[str] = []
     params: list[Any] = []
     for term in terms:
@@ -1312,6 +1317,10 @@ def _aggregate_period_history_stats(
 
 _CREATED_SERIES_TRIM_AFTER = 36
 _CREATED_DAY_SPAN_LIMIT = timedelta(days=120)
+_LABEL_KEY_MAX = 128
+_LABEL_VALUE_MAX = 200
+_LABEL_SERIES_CAP = 50
+_LABEL_OTHER = "其他"
 
 
 def _series_created_at(row: dict[str, Any]) -> datetime | None:
@@ -1451,6 +1460,170 @@ def created_series(
         "enabled": True,
         "asOf": now.isoformat().replace("+00:00", "Z"),
         "bucket": bucket,
+        "period": {
+            "from": period_from.isoformat().replace("+00:00", "Z"),
+            "to": period_to.isoformat().replace("+00:00", "Z"),
+        },
+        **aggregated,
+    }
+
+
+def _normalize_label_stat_filters(
+    label_key: str | None,
+    label_value: str | None,
+) -> tuple[str | None, str | None]:
+    """Drop blank filters. Non-blank key and value stay exact, including surrounding spaces."""
+    key = "" if label_key is None else str(label_key)
+    value = "" if label_value is None else str(label_value)
+    key_present = bool(key.strip())
+    value_present = bool(value.strip())
+    if value_present and not key_present:
+        raise ValueError("labelValue requires labelKey")
+    if key_present and len(key) > _LABEL_KEY_MAX:
+        raise ValueError("labelKey is longer than 128 characters")
+    if value_present and len(value) > _LABEL_VALUE_MAX:
+        raise ValueError("labelValue is longer than 200 characters")
+    return (key if key_present else None, value if value_present else None)
+
+
+def _cap_label_series(series: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Keep the highest-count values. The remainder folds into 其他."""
+    if len(series) <= _LABEL_SERIES_CAP:
+        return series, False
+    head = series[:_LABEL_SERIES_CAP]
+    width = max((len(item["counts"]) for item in series), default=0)
+    other = [0] * width
+    for item in series[_LABEL_SERIES_CAP:]:
+        for index, count in enumerate(item["counts"]):
+            other[index] += int(count)
+    for item in head:
+        if item["label"] == _LABEL_OTHER:
+            item["counts"] = [
+                int(item["counts"][index] if index < len(item["counts"]) else 0) + other[index]
+                for index in range(width)
+            ]
+            return head, True
+    head.append({"label": _LABEL_OTHER, "counts": other})
+    return head, True
+
+
+def _aggregate_label_stats(
+    rows: list[dict[str, Any]],
+    *,
+    period_from: datetime,
+    period_to: datetime,
+    bucket: str,
+    label_key: str | None = None,
+    label_value: str | None = None,
+) -> dict[str, Any]:
+    """Count creates by one metadata key. Rows missing that key are omitted."""
+    period_from = period_from.astimezone(timezone.utc)
+    period_to = period_to.astimezone(timezone.utc)
+    bucket = _validate_created_bucket(bucket, period_from, period_to)
+    label_key, label_value = _normalize_label_stat_filters(label_key, label_value)
+    keys: set[str] = set()
+    shaped: list[dict[str, Any]] = []
+    for row in rows:
+        created = _series_created_at(row)
+        if created is None or created < period_from or created >= period_to:
+            continue
+        metadata = _metadata_from_row(row)
+        keys.update(key for key in metadata if str(key).strip())
+        if not label_key or label_key not in metadata:
+            continue
+        value = str(metadata[label_key])
+        if not value.strip():
+            continue
+        if label_value is not None and value != label_value:
+            continue
+        shaped.append({"tenant_name": value, "created_at": created})
+
+    ordered_keys = sorted(keys, key=lambda item: (item.casefold(), item))
+    if not label_key:
+        return {
+            "keys": ordered_keys,
+            "points": [],
+            "series": [],
+            "totals": [],
+            "truncated": False,
+        }
+
+    aggregated = _aggregate_created_series(
+        shaped,
+        period_from=period_from,
+        period_to=period_to,
+        bucket=bucket,
+    )
+    series = [
+        {"label": item["tenant"], "counts": list(item["counts"])} for item in aggregated["series"]
+    ]
+    series, truncated = _cap_label_series(series)
+    totals = [0] * len(aggregated["points"])
+    for item in series:
+        for index, count in enumerate(item["counts"]):
+            totals[index] += int(count)
+    return {
+        "keys": ordered_keys,
+        "points": aggregated["points"],
+        "series": series,
+        "totals": totals,
+        "truncated": truncated,
+    }
+
+
+def label_stats(
+    settings: Settings,
+    *,
+    tenant_name: str | None,
+    period_from: datetime,
+    period_to: datetime,
+    bucket: str,
+    label_key: str | None = None,
+    label_value: str | None = None,
+) -> dict[str, Any]:
+    """Create counts grouped by one sandbox label inside [period_from, period_to)."""
+    if _pool is None:
+        return {"enabled": False}
+    period_from = period_from.astimezone(timezone.utc)
+    period_to = period_to.astimezone(timezone.utc)
+    if period_to <= period_from:
+        raise ValueError("period to must be after from")
+    label_key, label_value = _normalize_label_stat_filters(label_key, label_value)
+    bucket = _validate_created_bucket(bucket, period_from, period_to)
+    where = (
+        "WHERE COALESCE(h.lifecycle_created_at, h.first_recorded_at) >= %s "
+        "AND COALESCE(h.lifecycle_created_at, h.first_recorded_at) < %s"
+    )
+    params: list[Any] = [period_from, period_to]
+    if tenant_name:
+        where += " AND h.tenant_name = %s"
+        params.append(tenant_name)
+    meta_sql = _metadata_json_sql("h")
+    with _pool.connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT
+                COALESCE(h.lifecycle_created_at, h.first_recorded_at) AS created_at,
+                {meta_sql} AS metadata
+            FROM sandbox_lifecycle_history AS h
+            {where}
+            """,
+            params,
+        ).fetchall()
+    aggregated = _aggregate_label_stats(
+        list(rows),
+        period_from=period_from,
+        period_to=period_to,
+        bucket=bucket,
+        label_key=label_key,
+        label_value=label_value,
+    )
+    now = datetime.now(timezone.utc)
+    return {
+        "enabled": True,
+        "asOf": now.isoformat().replace("+00:00", "Z"),
+        "bucket": bucket,
+        "labelKey": label_key,
         "period": {
             "from": period_from.isoformat().replace("+00:00", "Z"),
             "to": period_to.isoformat().replace("+00:00", "Z"),

@@ -24,6 +24,7 @@ Core lifecycle flows go through the **BFF**; optional **server lifecycle audit**
 | Runtime / TTL summary | ✅ | `runtimeSummary` | list / detail |
 | Pause / resume | 🔶 | pause / resume | detail |
 | Tenant overview KPI | ✅ | list aggregation | `/` |
+| Label stats | ✅ | `GET /api/history/label-stats` | `/history/label-stats` |
 | Sandbox image list | ✅ | `/api/images/catalog` | `/images/list` |
 | Node image preheat | 🔶 | catalog preheat APIs; needs node list and pod create RBAC | image list action |
 | Mirror accel URLs | ✅ | static UI | `/history/mirror-accel` |

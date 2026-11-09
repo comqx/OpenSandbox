@@ -28,6 +28,7 @@ import {
   ClockCircleOutlined,
   CloudServerOutlined,
   DatabaseOutlined,
+  PauseCircleOutlined,
   PlayCircleOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
@@ -117,6 +118,7 @@ function shareProgressColor(percent: number): string {
 type LiveCounts = {
   total: number;
   running: number;
+  paused: number;
 };
 
 type UsageTotals = {
@@ -208,11 +210,13 @@ function UsageKpiCard(props: {
 function LiveRuntimePanel({
   total,
   running,
+  paused,
   isAdmin,
   listHref,
 }: {
   total: number;
   running: number;
+  paused: number;
   isAdmin: boolean;
   listHref: string;
 }) {
@@ -261,6 +265,36 @@ function LiveRuntimePanel({
           </div>
           <Typography.Text type="secondary" className="overview-live-stat-foot">
             以上列表中的 Running
+          </Typography.Text>
+        </div>
+        <div className="overview-live-stat-divider" aria-hidden />
+        <div
+          className={`overview-live-stat overview-live-stat--paused${
+            paused > 0 ? ' overview-live-stat--paused-active' : ''
+          }`}
+        >
+          <div className="overview-live-stat-head">
+            <div
+              className={`overview-live-stat-icon${
+                paused > 0 ? ' overview-live-stat-icon--cyan' : ' overview-live-stat-icon--muted'
+              }`}
+              aria-hidden
+            >
+              <PauseCircleOutlined />
+            </div>
+            <span className="overview-live-stat-label-row">
+              <SandboxStateTag state="Paused" />
+            </span>
+          </div>
+          <div
+            className={`overview-live-stat-value${
+              paused > 0 ? ' overview-live-stat-value--cyan' : ' overview-live-stat-value--muted'
+            }`}
+          >
+            {paused}
+          </div>
+          <Typography.Text type="secondary" className="overview-live-stat-foot">
+            以上列表中的 Paused
           </Typography.Text>
         </div>
       </div>
@@ -318,6 +352,7 @@ export function OverviewPage() {
         setLive({
           total: items.length,
           running: items.filter((s) => s.status?.state === 'Running').length,
+          paused: items.filter((s) => s.status?.state === 'Paused').length,
         });
       } catch (e) {
         if (seq !== liveSeq.current) return;
@@ -570,6 +605,7 @@ export function OverviewPage() {
         <LiveRuntimePanel
           total={live?.total ?? 0}
           running={live?.running ?? 0}
+          paused={live?.paused ?? 0}
           isAdmin={isAdmin}
           listHref={liveListHref}
         />

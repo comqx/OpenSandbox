@@ -67,6 +67,10 @@ export function buildRouteBreadcrumbs(
     return [home, sandboxGroup, { title: '申请历史' }];
   }
 
+  if (pathname === '/history/label-stats') {
+    return [home, sandboxGroup, { title: '标签统计' }];
+  }
+
   if (pathname === '/history/resource-recommendations') {
     return [home, sandboxGroup, { title: '资源推荐' }];
   }

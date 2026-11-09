@@ -84,6 +84,7 @@ export function AppLayout() {
           { key: sandboxListKey, label: sandboxListLabel },
           { key: '/history/sandboxes', label: '申请历史' },
           { key: '/history/resource-recommendations', label: '资源推荐' },
+          { key: '/history/label-stats', label: '标签统计' },
         ],
       },
       {

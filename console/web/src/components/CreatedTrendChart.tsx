@@ -53,17 +53,30 @@ function buildOption(
   totals: number[],
   bucket: CreatedBucket,
   showTotal: boolean,
+  variant: 'bar' | 'line',
 ): EChartsCoreOption {
-  const bars = series.map((row) => ({
-    id: `tenant:${row.tenant}`,
-    name: row.tenant,
-    type: 'bar' as const,
-    stack: 'created',
-    data: row.counts,
-    barMaxWidth: 28,
-    itemStyle: { color: tenantColor(row.tenant) },
-    emphasis: { focus: 'series' as const },
-  }));
+  const bars = series.map((row, index) =>
+    variant === 'line'
+      ? {
+          id: `series:${index}:${row.tenant}`,
+          name: row.tenant,
+          type: 'line' as const,
+          data: row.counts,
+          symbol: 'circle',
+          symbolSize: 6,
+          itemStyle: { color: tenantColor(row.tenant) },
+        }
+      : {
+          id: `series:${index}:${row.tenant}`,
+          name: row.tenant,
+          type: 'bar' as const,
+          stack: 'created',
+          data: row.counts,
+          barMaxWidth: 28,
+          itemStyle: { color: tenantColor(row.tenant) },
+          emphasis: { focus: 'series' as const },
+        },
+  );
   const line = showTotal
     ? [
         {
@@ -81,7 +94,7 @@ function buildOption(
     : [];
   return {
     color: TENANT_COLORS,
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    tooltip: { trigger: 'axis', axisPointer: { type: variant === 'line' ? 'line' : 'shadow' } },
     legend: { type: 'scroll', top: 0 },
     grid: { left: 48, right: 16, top: 48, bottom: 28 },
     xAxis: {
@@ -107,12 +120,16 @@ export function CreatedTrendChart({
   totals,
   bucket,
   showTotal,
+  variant = 'bar',
+  className = 'overview-trend-chart',
 }: {
   points: string[];
   series: CreatedSeriesRow[];
   totals: number[];
   bucket: CreatedBucket;
   showTotal: boolean;
+  variant?: 'bar' | 'line';
+  className?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
 
@@ -120,7 +137,7 @@ export function CreatedTrendChart({
     const host = hostRef.current;
     if (!host) return;
     const chart = echarts.init(host);
-    chart.setOption(buildOption(points, series, totals, bucket, showTotal));
+    chart.setOption(buildOption(points, series, totals, bucket, showTotal, variant));
     if (showTotal) {
       chart.on('legendselectchanged', (raw: unknown) => {
         const selected = (raw as { selected?: Record<string, boolean> }).selected ?? {};
@@ -139,7 +156,7 @@ export function CreatedTrendChart({
       observer.disconnect();
       chart.dispose();
     };
-  }, [bucket, points, series, showTotal, totals]);
+  }, [bucket, points, series, showTotal, totals, variant]);
 
-  return <div ref={hostRef} className="overview-trend-chart" />;
+  return <div ref={hostRef} className={className} />;
 }
