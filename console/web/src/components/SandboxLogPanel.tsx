@@ -45,6 +45,15 @@ export function SandboxLogPanel({
   /** 仅在成功拉取后递增，用于 remount LazyLog；勿把 loading 写入 key，否则会 remount 两次并滚到顶部 */
   const [viewerEpoch, setViewerEpoch] = useState(0);
   const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const requestRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const fetchLogs = useCallback(async (options?: { pinTail?: boolean }) => {
     if (!sandboxId.trim()) return;
@@ -52,21 +61,24 @@ export function SandboxLogPanel({
       message.warning('Admin 查看日志需指定 tenant');
       return;
     }
+    const requestId = ++requestRef.current;
     setLoading(true);
     try {
       const result =
         user?.role === 'admin' && tenant
           ? await adminApi.diagnosticLogs(sandboxId.trim(), tenant, scope)
           : await sandboxApi.diagnosticLogs(sandboxId.trim(), scope);
+      if (!mountedRef.current || requestId !== requestRef.current) return;
       setData(result);
       if (options?.pinTail) {
         setViewerEpoch((epoch) => epoch + 1);
       }
     } catch (e) {
+      if (!mountedRef.current || requestId !== requestRef.current) return;
       setData(null);
       message.error(e instanceof Error ? e.message : '加载日志失败');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && requestId === requestRef.current) setLoading(false);
     }
   }, [sandboxId, scope, tenant, user?.role]);
 

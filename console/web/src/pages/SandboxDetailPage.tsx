@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Button, Card, Col, Descriptions, InputNumber, Modal, Row, Space, Tabs, Tag, Typography, message } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Button, Card, Col, Descriptions, InputNumber, Modal, Row, Space, Spin, Tabs, Tag, Typography, message } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { adminApi, ApiError, historyApi, sandboxApi } from '../api/client';
@@ -44,6 +44,8 @@ export function SandboxDetailPage() {
   const [endpointPort, setEndpointPort] = useState<number>(8080);
   const [endpointInfo, setEndpointInfo] = useState<Record<string, unknown> | null>(null);
   const [logTab, setLogTab] = useState('live');
+  const [detailReady, setDetailReady] = useState(false);
+  const detailReadyId = useRef<string | null>(null);
 
   const api = useMemo(
     () =>
@@ -77,8 +79,10 @@ export function SandboxDetailPage() {
   }, [adminTenant, id, isAdminProxy]);
 
   const load = useCallback(async () => {
-    if (!api) return;
+    if (!api || !id) return;
+    const sameSandbox = detailReadyId.current === id;
     setLoading(true);
+    if (!sameSandbox) setDetailReady(false);
     setHistoryRecord(null);
     try {
       const sb = await api.get();
@@ -102,9 +106,11 @@ export function SandboxDetailPage() {
         message.error(e instanceof Error ? e.message : '加载失败');
       }
     } finally {
+      detailReadyId.current = id;
+      setDetailReady(true);
       setLoading(false);
     }
-  }, [api, loadHistoryRecord]);
+  }, [api, id, loadHistoryRecord]);
 
   useEffect(() => {
     if (user?.role === 'admin' && !adminTenant) {
@@ -171,8 +177,8 @@ export function SandboxDetailPage() {
   const logTenant = isAdminProxy ? adminTenant : undefined;
 
   const displayState = state ?? historyRecord?.state;
-  const sandboxDestroyed =
-    historyOnly || displayState === 'Terminated' || displayState === 'Failed';
+  const showLiveLogs =
+    detailReady && Boolean(sandbox) && state !== 'Terminated' && state !== 'Failed';
   const titleText = sandbox ? sandboxDisplayName(sandbox) : historyRecord?.sandboxId ?? id;
   const configSource = historyRecord;
 
@@ -353,33 +359,39 @@ export function SandboxDetailPage() {
             label: 'Runtime Logs',
             children: (
               <Card title="Logs">
-                <Tabs
-                  activeKey={sandboxDestroyed ? 'archive' : logTab}
-                  onChange={setLogTab}
-                  items={[
-                    ...(!sandboxDestroyed
-                      ? [
-                          {
-                            key: 'live',
-                            label: '实时（Lifecycle）',
-                            children: <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />,
-                          },
-                        ]
-                      : []),
-                    {
-                      key: 'archive',
-                      label: 'Archived (Node Agent)',
-                      children: (
-                        <SandboxArchiveLogPanel
-                          sandboxId={id}
-                          tenant={logTenant}
-                          autoLoad
-                          allowRefresh={!sandboxDestroyed}
-                        />
-                      ),
-                    },
-                  ]}
-                />
+                {!detailReady ? (
+                  <Spin />
+                ) : (
+                  <Tabs
+                    activeKey={showLiveLogs ? logTab : 'archive'}
+                    onChange={setLogTab}
+                    items={[
+                      ...(showLiveLogs
+                        ? [
+                            {
+                              key: 'live',
+                              label: '实时（Lifecycle）',
+                              children: (
+                                <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />
+                              ),
+                            },
+                          ]
+                        : []),
+                      {
+                        key: 'archive',
+                        label: 'Archived (Node Agent)',
+                        children: (
+                          <SandboxArchiveLogPanel
+                            sandboxId={id}
+                            tenant={logTenant}
+                            autoLoad
+                            allowRefresh={showLiveLogs}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
+                )}
               </Card>
             ),
           },
