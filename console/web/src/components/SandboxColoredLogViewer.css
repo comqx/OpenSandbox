@@ -24,6 +24,20 @@ limitations under the License.
   max-width: 100%;
 }
 
+.sandbox-log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sandbox-log-toolbar .ant-input-search {
+  flex: 1 1 200px;
+  max-width: 360px;
+  min-width: 160px;
+}
+
 .sandbox-log-resize-handle {
   height: 12px;
   margin-top: -1px;

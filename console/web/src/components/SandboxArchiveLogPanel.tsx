@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { DownloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Space, Typography, message } from 'antd';
+import { Alert, Button, Space, Tooltip, Typography, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 
 import { adminApi, downloadArchiveLogs, sandboxApi } from '../api/client';
@@ -116,27 +116,45 @@ export function SandboxArchiveLogPanel({
     );
   }
 
+  const objectKey = data?.archive?.objectKey;
+  const actions = (
+    <Space wrap size="small">
+      {allowRefresh && (
+        <Button type="primary" loading={loading} onClick={() => void fetchArchive({ pinTail: true })}>
+          刷新归档
+        </Button>
+      )}
+      <Button icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
+        下载归档
+        {data?.archive?.objectSizeBytes != null ? ` (${data.archive.objectSizeBytes} bytes)` : ''}
+      </Button>
+      {objectKey && (
+        <Space size={4}>
+          <Tooltip title={<span style={{ wordBreak: 'break-all' }}>{objectKey}</span>}>
+            <Typography.Text
+              type="secondary"
+              style={{ cursor: 'help', borderBottom: '1px dashed rgba(0, 0, 0, 0.45)' }}
+            >
+              持久化日志
+            </Typography.Text>
+          </Tooltip>
+          <Typography.Text copyable={{ text: objectKey, tooltips: ['复制 OSS 地址', '已复制'] }} />
+        </Space>
+      )}
+    </Space>
+  );
+
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}>
-        {allowRefresh && (
-          <Button type="primary" loading={loading} onClick={() => void fetchArchive({ pinTail: true })}>
-            刷新归档
-          </Button>
-        )}
-        <Button icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
-          下载归档
-          {data?.archive?.objectSizeBytes != null ? ` (${data.archive.objectSizeBytes} bytes)` : ''}
-        </Button>
-        {data?.archive?.objectKey && (
-          <Typography.Text type="secondary" copyable={{ text: data.archive.objectKey }}>
-            OSS: {data.archive.objectKey}
-          </Typography.Text>
-        )}
-      </Space>
-      {data?.warnings?.map((w) => (
-        <Alert key={w} type="info" showIcon message={w} style={{ marginBottom: 8 }} />
-      ))}
+      {data?.warnings
+        ?.filter(
+          (w) =>
+            !w.startsWith('Source: node-agent durable store') &&
+            !w.startsWith('Latest marker status:'),
+        )
+        .map((w) => (
+          <Alert key={w} type="info" showIcon message={w} style={{ marginBottom: 8 }} />
+        ))}
       {data?.truncated && (
         <Alert
           type="warning"
@@ -151,12 +169,15 @@ export function SandboxArchiveLogPanel({
       {!data && !loading && !allowRefresh && (
         <Typography.Text type="secondary">暂无归档日志</Typography.Text>
       )}
-      {data?.content != null && (
+      {data?.content != null ? (
         <SandboxColoredLogViewer
           content={data.content}
           maxHeight={maxHeight}
           contentKey={`archive-${viewerEpoch}`}
+          toolbar={actions}
         />
+      ) : (
+        <div style={{ marginBottom: 12 }}>{actions}</div>
       )}
     </div>
   );

@@ -123,12 +123,7 @@ def _read_archive_sync(
     except Exception:
         content = data.decode("latin-1", errors="replace")
 
-    warnings: list[str] = [
-        "Source: node-agent durable store (OSS). Live tail still uses Lifecycle diagnostics.",
-    ]
-    if marker_status:
-        warnings.append(f"Latest marker status: {marker_status}")
-    warnings.extend(marker_warnings)
+    warnings: list[str] = list(marker_warnings)
 
     return {
         "sandboxId": sandbox_id,

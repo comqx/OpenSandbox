@@ -357,42 +357,38 @@ export function SandboxDetailPage() {
           {
             key: 'logs',
             label: 'Runtime Logs',
-            children: (
-              <Card title="Logs">
-                {!detailReady ? (
-                  <Spin />
-                ) : (
-                  <Tabs
-                    activeKey={showLiveLogs ? logTab : 'archive'}
-                    onChange={setLogTab}
-                    items={[
-                      ...(showLiveLogs
-                        ? [
-                            {
-                              key: 'live',
-                              label: '实时（Lifecycle）',
-                              children: (
-                                <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />
-                              ),
-                            },
-                          ]
-                        : []),
-                      {
-                        key: 'archive',
-                        label: 'Archived (Node Agent)',
-                        children: (
-                          <SandboxArchiveLogPanel
-                            sandboxId={id}
-                            tenant={logTenant}
-                            autoLoad
-                            allowRefresh={showLiveLogs}
-                          />
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-              </Card>
+            children: !detailReady ? (
+              <Spin />
+            ) : (
+              <Tabs
+                activeKey={showLiveLogs ? logTab : 'archive'}
+                onChange={setLogTab}
+                items={[
+                  ...(showLiveLogs
+                    ? [
+                        {
+                          key: 'live',
+                          label: '实时（Lifecycle）',
+                          children: (
+                            <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />
+                          ),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'archive',
+                    label: 'Archived (Node Agent)',
+                    children: (
+                      <SandboxArchiveLogPanel
+                        sandboxId={id}
+                        tenant={logTenant}
+                        autoLoad
+                        allowRefresh={showLiveLogs}
+                      />
+                    ),
+                  },
+                ]}
+              />
             ),
           },
         ]}

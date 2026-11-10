@@ -14,7 +14,7 @@
 
 import { LazyLog, ScrollFollow } from '@melloware/react-logviewer';
 import { Input, Typography } from 'antd';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { enrichLogTextForDisplay } from '../utils/enrichLogText';
 import { filterLogByKeyword } from '../utils/filterLogText';
@@ -28,6 +28,8 @@ type Props = {
   contentKey?: string;
   /** 内容更新或刷新后滚到最新日志；用户上滚阅读时会暂停跟随 */
   followTail?: boolean;
+  /** 放在搜索框同一行、搜索按钮之后 */
+  toolbar?: ReactNode;
 };
 
 const MIN_LOG_HEIGHT = 240;
@@ -44,6 +46,7 @@ export function SandboxColoredLogViewer({
   maxHeight = 640,
   contentKey,
   followTail = true,
+  toolbar,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [keyword, setKeyword] = useState('');
@@ -119,18 +122,20 @@ export function SandboxColoredLogViewer({
 
   return (
     <div className="sandbox-log-viewer">
-      <Input.Search
-        allowClear
-        placeholder="搜索关键字"
-        value={keyword}
-        onChange={(event) => {
-          const value = event.target.value;
-          setKeyword(value);
-          if (!value.trim()) setAppliedKeyword('');
-        }}
-        onSearch={(value) => setAppliedKeyword(value.trim())}
-        style={{ maxWidth: 420, marginBottom: 8 }}
-      />
+      <div className="sandbox-log-toolbar">
+        <Input.Search
+          allowClear
+          placeholder="搜索关键字"
+          value={keyword}
+          onChange={(event) => {
+            const value = event.target.value;
+            setKeyword(value);
+            if (!value.trim()) setAppliedKeyword('');
+          }}
+          onSearch={(value) => setAppliedKeyword(value.trim())}
+        />
+        {toolbar}
+      </div>
       {searching && (
         <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
           {filtered.matched === 0

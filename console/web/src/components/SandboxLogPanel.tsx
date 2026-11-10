@@ -98,46 +98,27 @@ export function SandboxLogPanel({
     };
   }, [autoRefresh, fetchLogs]);
 
-  const body = () => {
-    if (!data) {
-      return <Typography.Text type="secondary">Select “Refresh” to load logs</Typography.Text>;
-    }
-    if (data.contentUrl) {
-      return (
-        <Space direction="vertical">
-          <Alert type="info" showIcon message="Log is too large. Download it to view." />
-          <Typography.Link href={data.contentUrl} target="_blank" rel="noreferrer">
-            Download logs ({data.contentLength ?? '?'} bytes)
-          </Typography.Link>
-        </Space>
-      );
-    }
-    return (
-      <SandboxColoredLogViewer
-        content={data.content ?? ''}
-        maxHeight={maxHeight}
-        contentKey={`${scope}-${viewerEpoch}`}
+  const toolbar = (
+    <Space wrap size="small">
+      <Select
+        value={scope}
+        onChange={setScope}
+        style={{ width: 160 }}
+        options={DIAGNOSTIC_SCOPES.map((s) => ({ label: s, value: s }))}
       />
-    );
-  };
+      <Button type="primary" loading={loading} onClick={() => void fetchLogs({ pinTail: true })}>
+        刷新
+      </Button>
+      <Space size="small">
+        <Typography.Text type="secondary">Auto-refresh: 10s</Typography.Text>
+        <Switch checked={autoRefresh} onChange={setAutoRefresh} />
+      </Space>
+    </Space>
+  );
+  const showViewer = Boolean(data) && !data?.contentUrl;
 
   return (
     <div>
-      <Space wrap style={{ marginBottom: 12 }}>
-        <Select
-          value={scope}
-          onChange={setScope}
-          style={{ width: 160 }}
-          options={DIAGNOSTIC_SCOPES.map((s) => ({ label: s, value: s }))}
-        />
-        <Button type="primary" loading={loading} onClick={() => void fetchLogs({ pinTail: true })}>
-          刷新
-        </Button>
-        <Space>
-          <Typography.Text type="secondary">Auto-refresh: 10s</Typography.Text>
-          <Switch checked={autoRefresh} onChange={setAutoRefresh} />
-        </Space>
-      </Space>
       {data?.truncated && (
         <Alert
           type="warning"
@@ -149,7 +130,27 @@ export function SandboxLogPanel({
       {data?.warnings?.map((w) => (
         <Alert key={w} type="warning" showIcon message={w} style={{ marginBottom: 8 }} />
       ))}
-      {body()}
+      {showViewer ? (
+        <SandboxColoredLogViewer
+          toolbar={toolbar}
+          content={data?.content ?? ''}
+          maxHeight={maxHeight}
+          contentKey={`${scope}-${viewerEpoch}`}
+        />
+      ) : (
+        <>
+          <div style={{ marginBottom: 12 }}>{toolbar}</div>
+          {!data && <Typography.Text type="secondary">Select “Refresh” to load logs</Typography.Text>}
+          {data?.contentUrl && (
+            <Space direction="vertical">
+              <Alert type="info" showIcon message="Log is too large. Download it to view." />
+              <Typography.Link href={data.contentUrl} target="_blank" rel="noreferrer">
+                Download logs ({data.contentLength ?? '?'} bytes)
+              </Typography.Link>
+            </Space>
+          )}
+        </>
+      )}
     </div>
   );
 }
