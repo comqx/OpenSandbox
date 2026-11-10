@@ -13,9 +13,11 @@
 // limitations under the License.
 
 import { LazyLog, ScrollFollow } from '@melloware/react-logviewer';
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { Input, Typography } from 'antd';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { enrichLogTextForDisplay } from '../utils/enrichLogText';
+import { filterLogByKeyword } from '../utils/filterLogText';
 
 import './SandboxColoredLogViewer.css';
 
@@ -28,6 +30,8 @@ type Props = {
   followTail?: boolean;
 };
 
+const MIN_LOG_HEIGHT = 240;
+
 const LOG_VIEWER_STYLE = {
   backgroundColor: '#1e1e1e',
   borderRadius: 6,
@@ -37,13 +41,22 @@ const LOG_VIEWER_STYLE = {
 
 export function SandboxColoredLogViewer({
   content,
-  maxHeight = 420,
+  maxHeight = 640,
   contentKey,
   followTail = true,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const text = useMemo(() => enrichLogTextForDisplay(content), [content]);
-  const scrollEpoch = contentKey ?? String(text.length);
+  const [keyword, setKeyword] = useState('');
+  const [appliedKeyword, setAppliedKeyword] = useState('');
+  const [height, setHeight] = useState(maxHeight);
+  const filtered = useMemo(
+    () => filterLogByKeyword(content, appliedKeyword),
+    [appliedKeyword, content],
+  );
+  const searching = appliedKeyword.trim().length > 0;
+  const text = useMemo(() => enrichLogTextForDisplay(filtered.text), [filtered.text]);
+  const scrollEpoch = `${contentKey ?? ''}:${appliedKeyword}:${text.length}`;
+  const pinTail = followTail && !searching;
 
   const scrollToLogBottom = useCallback(() => {
     const root = rootRef.current;
@@ -54,7 +67,7 @@ export function SandboxColoredLogViewer({
   }, []);
 
   useLayoutEffect(() => {
-    if (!followTail) return;
+    if (!pinTail) return;
     scrollToLogBottom();
     const t1 = window.setTimeout(scrollToLogBottom, 0);
     const t2 = window.setTimeout(scrollToLogBottom, 120);
@@ -62,49 +75,91 @@ export function SandboxColoredLogViewer({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [followTail, scrollEpoch, text, scrollToLogBottom]);
+  }, [pinTail, scrollEpoch, text, scrollToLogBottom]);
+
+  const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = height;
+    const max = Math.max(MIN_LOG_HEIGHT, window.innerHeight - 120);
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+    const move = (ev: PointerEvent) => {
+      const next = Math.min(Math.max(startHeight + ev.clientY - startY, MIN_LOG_HEIGHT), max);
+      setHeight(next);
+    };
+    const end = () => {
+      document.body.style.userSelect = previousUserSelect;
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', end);
+      target.removeEventListener('pointercancel', end);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', end);
+    target.addEventListener('pointercancel', end);
+  };
 
   const lazyLog = (follow?: boolean, onScroll?: (args: { scrollTop: number; clientHeight: number; scrollHeight: number }) => void) => (
     <LazyLog
       text={text}
-      height={maxHeight}
+      height={height}
       width="100%"
-      enableSearch
-      enableSearchNavigation
       selectableLines
       rowHeight={18}
-      extraLines={followTail ? 1 : 0}
-      follow={followTail ? follow : undefined}
-      onScroll={followTail ? onScroll : undefined}
-      onLoad={followTail ? scrollToLogBottom : undefined}
+      extraLines={pinTail ? 1 : 0}
+      follow={pinTail ? follow : undefined}
+      onScroll={pinTail ? onScroll : undefined}
+      onLoad={pinTail ? scrollToLogBottom : undefined}
       style={LOG_VIEWER_STYLE}
-      containerStyle={{ background: '#1e1e1e', borderRadius: 6, maxWidth: '100%' }}
-      searchBarClassName="sandbox-log-search"
-      internacionalization={{
-        searchBar: {
-          searchPlaceholder: '搜索日志…',
-          filterLinesTitle: '仅显示匹配行',
-          previousButtonTitle: '上一处',
-          nextButtonTitle: '下一处',
-        },
-      }}
+      containerStyle={{ background: '#1e1e1e', borderRadius: '6px 6px 0 0', maxWidth: '100%' }}
     />
   );
 
   return (
-    <div
-      ref={rootRef}
-      className="sandbox-log-viewer"
-      style={followTail ? { height: maxHeight } : undefined}
-    >
-      {followTail ? (
-        <ScrollFollow
-          key={scrollEpoch}
-          startFollowing
-          render={({ follow, onScroll }) => lazyLog(follow, onScroll)}
-        />
-      ) : (
-        lazyLog()
+    <div className="sandbox-log-viewer">
+      <Input.Search
+        allowClear
+        placeholder="搜索关键字"
+        value={keyword}
+        onChange={(event) => {
+          const value = event.target.value;
+          setKeyword(value);
+          if (!value.trim()) setAppliedKeyword('');
+        }}
+        onSearch={(value) => setAppliedKeyword(value.trim())}
+        style={{ maxWidth: 420, marginBottom: 8 }}
+      />
+      {searching && (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+          {filtered.matched === 0
+            ? '没有匹配的日志'
+            : `匹配 ${filtered.matched} 行（共 ${filtered.total} 行）`}
+        </Typography.Paragraph>
+      )}
+      {(!searching || filtered.matched > 0) && (
+        <>
+          <div ref={rootRef} style={{ height }}>
+            {pinTail ? (
+              <ScrollFollow
+                key={scrollEpoch}
+                startFollowing
+                render={({ follow, onScroll }) => lazyLog(follow, onScroll)}
+              />
+            ) : (
+              lazyLog()
+            )}
+          </div>
+          <div
+            className="sandbox-log-resize-handle"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="拖动调整日志高度"
+            title="拖动调整高度"
+            onPointerDown={onResizeStart}
+          />
+        </>
       )}
     </div>
   );

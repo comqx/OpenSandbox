@@ -86,7 +86,7 @@ export function AdminSandboxesPage() {
       title: 'Namespace',
       dataIndex: 'namespace',
     },
-    sandboxLabelsColumn<Sandbox>(),
+    sandboxLabelsColumn<Sandbox>({ records: visibleItems }),
     {
       title: 'Status',
       width: 124,

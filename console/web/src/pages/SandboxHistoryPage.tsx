@@ -19,7 +19,7 @@ import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { historyApi } from '../api/client';
+import { ApiError, historyApi } from '../api/client';
 import { AdminTenantSelect, ALL_TENANTS, tenantFilterToQuery } from '../components/AdminTenantSelect';
 import { sandboxLabelsColumn } from '../components/SandboxLabelTags';
 import { consoleTagTableCellProps, SandboxStateTag, TenantTag } from '../components/SemanticTags';
@@ -27,6 +27,7 @@ import { UsagePeriodFilterBar } from '../components/UsagePeriodFilterBar';
 import type { SandboxHistoryItem, SandboxHistoryStats } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { formatDateTime, formatDuration } from '../utils/format';
+import { aggregateLabelCounts, type LabelCount } from '../utils/sandboxLabels';
 import { currentMonthRangeUtc, monthRangeToUsageQuery, usageQueryToDayRange } from '../utils/usagePeriod';
 
 const HISTORY_PAGE_SIZE = 20;
@@ -45,11 +46,13 @@ export function SandboxHistoryPage() {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<SandboxHistoryItem[]>([]);
   const [stats, setStats] = useState<SandboxHistoryStats | null>(null);
+  const [historyOff, setHistoryOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tenantFilter, setTenantFilter] = useState(ALL_TENANTS);
   const [idInput, setIdInput] = useState('');
   const [idQuery, setIdQuery] = useState('');
   const [labelQuery, setLabelQuery] = useState('');
+  const [labelChoices, setLabelChoices] = useState<LabelCount[]>([]);
   const [page, setPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [recLoading, setRecLoading] = useState(false);
@@ -82,6 +85,7 @@ export function SandboxHistoryPage() {
   }, [tenantFilter, periodFrom, periodTo, labelQuery, idQuery]);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       setLoading(true);
       setError(null);
@@ -102,15 +106,32 @@ export function SandboxHistoryPage() {
             ? Promise.resolve({ enabled: true } as SandboxHistoryStats)
             : historyApi.stats(tenant ? { tenant } : undefined),
         ]);
-        setItems(list.items ?? []);
+        if (cancelled) return;
+        const nextItems = list.items ?? [];
+        setHistoryOff(false);
+        setItems(nextItems);
+        if (!labelQuery) setLabelChoices(aggregateLabelCounts(nextItems));
         setTotalItems(list.pagination?.totalItems ?? 0);
         setStats(periodActive ? null : st);
       } catch (e) {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 503) {
+          setHistoryOff(true);
+          setItems([]);
+          if (!labelQuery) setLabelChoices([]);
+          setTotalItems(0);
+          setStats(null);
+          return;
+        }
+        setHistoryOff(false);
         setError(e instanceof Error ? e.message : '加载历史失败');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [isAdmin, tenantFilter, page, periodFrom, periodTo, periodActive, labelQuery, idQuery]);
 
   const dayRange = useMemo((): [Dayjs, Dayjs] | null => {
@@ -204,7 +225,11 @@ export function SandboxHistoryPage() {
           },
         ]
       : []),
-    sandboxLabelsColumn<SandboxHistoryItem>({ filteredValue: labelQuery }),
+    sandboxLabelsColumn<SandboxHistoryItem>({
+      filteredValue: labelQuery,
+      labelCounts: labelChoices,
+      countHint: '数量为当前页',
+    }),
     {
       title: '状态',
       dataIndex: 'state',
@@ -248,11 +273,13 @@ export function SandboxHistoryPage() {
   return (
     <div>
       <Typography.Title level={4}>申请历史</Typography.Title>
-      <Typography.Paragraph type="secondary">
-        启用：BFF 配置 <code>BFF_HISTORY_ENABLED=true</code> 且 <code>BFF_HISTORY_DATABASE_URL</code> 与 Server
-        同库；SDK 直连创建也要入库时，在 Server 打开 <code>[store.lifecycle_audit] enabled = true</code>（需
-        PostgreSQL）。
-      </Typography.Paragraph>
+      {historyOff && (
+        <Typography.Paragraph type="secondary">
+          启用：BFF 配置 <code>BFF_HISTORY_ENABLED=true</code> 且 <code>BFF_HISTORY_DATABASE_URL</code> 与 Server
+          同库；SDK 直连创建也要入库时，在 Server 打开 <code>[store.lifecycle_audit] enabled = true</code>（需
+          PostgreSQL）。
+        </Typography.Paragraph>
+      )}
 
       <Card size="small" style={{ marginBottom: 16 }}>
         <Space wrap align="center">

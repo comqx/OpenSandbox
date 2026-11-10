@@ -43,6 +43,7 @@ export function SandboxDetailPage() {
   const [renewHours, setRenewHours] = useState(1);
   const [endpointPort, setEndpointPort] = useState<number>(8080);
   const [endpointInfo, setEndpointInfo] = useState<Record<string, unknown> | null>(null);
+  const [logTab, setLogTab] = useState('live');
 
   const api = useMemo(
     () =>
@@ -170,6 +171,8 @@ export function SandboxDetailPage() {
   const logTenant = isAdminProxy ? adminTenant : undefined;
 
   const displayState = state ?? historyRecord?.state;
+  const sandboxDestroyed =
+    historyOnly || displayState === 'Terminated' || displayState === 'Failed';
   const titleText = sandbox ? sandboxDisplayName(sandbox) : historyRecord?.sandboxId ?? id;
   const configSource = historyRecord;
 
@@ -351,22 +354,28 @@ export function SandboxDetailPage() {
             children: (
               <Card title="Logs">
                 <Tabs
+                  activeKey={sandboxDestroyed ? 'archive' : logTab}
+                  onChange={setLogTab}
                   items={[
-                    {
-                      key: 'live',
-                      label: '实时（Lifecycle）',
-                      disabled: historyOnly,
-                      children: historyOnly ? (
-                        <Typography.Text type="secondary">沙箱已销毁，无实时日志。</Typography.Text>
-                      ) : (
-                        <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />
-                      ),
-                    },
+                    ...(!sandboxDestroyed
+                      ? [
+                          {
+                            key: 'live',
+                            label: '实时（Lifecycle）',
+                            children: <SandboxLogPanel sandboxId={id} tenant={logTenant} autoLoad />,
+                          },
+                        ]
+                      : []),
                     {
                       key: 'archive',
                       label: 'Archived (Node Agent)',
                       children: (
-                        <SandboxArchiveLogPanel sandboxId={id} tenant={logTenant} autoLoad />
+                        <SandboxArchiveLogPanel
+                          sandboxId={id}
+                          tenant={logTenant}
+                          autoLoad
+                          allowRefresh={!sandboxDestroyed}
+                        />
                       ),
                     },
                   ]}

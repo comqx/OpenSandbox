@@ -43,6 +43,62 @@ _pool: ConnectionPool | None = None
 _TERMINAL = frozenset({"Terminated", "Failed", "Stopping"})
 
 
+def _tenant_history_scope(
+    tenant_name: str | None,
+    namespace: str | None,
+    *,
+    alias: str = "",
+) -> tuple[str, list[Any]]:
+    """SQL boolean for one tenant.
+
+    A blank tenant_name still belongs to the tenant when the row namespace matches.
+    Later audits that omit the tenant must not be required for this match.
+    """
+    name = (tenant_name or "").strip()
+    if not name:
+        return "", []
+    prefix = f"{alias}." if alias else ""
+    column = f"{prefix}tenant_name"
+    ns = (namespace or "").strip()
+    if not ns:
+        return f"{column} = %s", [name]
+    return (
+        f"({column} = %s OR (({column} IS NULL OR btrim({column}) = '') AND {prefix}namespace = %s))",
+        [name, ns],
+    )
+
+
+def _append_tenant_history_scope(
+    where: str,
+    params: list[Any],
+    settings: Settings,
+    tenant_name: str | None,
+    *,
+    alias: str = "",
+) -> tuple[str, list[Any]]:
+    clause, extra = _tenant_history_scope(tenant_name, _namespace_for_tenant(settings, tenant_name), alias=alias)
+    if not clause:
+        return where, params
+    joiner = " WHERE " if not where else " AND "
+    return f"{where}{joiner}{clause}", [*params, *extra]
+
+
+def _namespace_for_tenant(settings: Settings, tenant_name: str | None) -> str | None:
+    name = (tenant_name or "").strip()
+    if not name:
+        return None
+    try:
+        from app.tenants import get_tenant_by_name
+
+        record = get_tenant_by_name(settings.tenants_toml_path, name)
+    except (OSError, ValueError):
+        return None
+    if record is None:
+        return None
+    namespace = record.namespace.strip()
+    return namespace or None
+
+
 def _parse_ts(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -762,6 +818,8 @@ def upsert_from_sandbox(
         else:
             cpu_limit = memory_limit = None
             cpu_cores = memory_gi = None
+        labels = _coerce_metadata(enriched.get("metadata"))
+        metadata_json = json.dumps(labels) if labels else None
 
         conn.execute(
             """
@@ -769,12 +827,12 @@ def upsert_from_sandbox(
                 sandbox_id, tenant_name, namespace, state, image_uri,
                 lifecycle_created_at, expires_at, ended_at, wall_clock_seconds,
                 source, create_request, first_recorded_at, last_seen_at,
-                cpu_limit, memory_limit, cpu_cores, memory_gi
+                cpu_limit, memory_limit, cpu_cores, memory_gi, metadata
             ) VALUES (
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
                 %s, %s::jsonb, %s, %s,
-                %s, %s, %s, %s
+                %s, %s, %s, %s, %s::jsonb
             )
             ON CONFLICT (sandbox_id) DO UPDATE SET
                 tenant_name = EXCLUDED.tenant_name,
@@ -811,6 +869,11 @@ def upsert_from_sandbox(
                 ),
                 cpu_cores = COALESCE(EXCLUDED.cpu_cores, sandbox_lifecycle_history.cpu_cores),
                 memory_gi = COALESCE(EXCLUDED.memory_gi, sandbox_lifecycle_history.memory_gi),
+                metadata = CASE
+                    WHEN sandbox_lifecycle_history.deleted_at IS NOT NULL
+                    THEN sandbox_lifecycle_history.metadata
+                    ELSE COALESCE(EXCLUDED.metadata, sandbox_lifecycle_history.metadata)
+                END,
                 source = CASE
                     WHEN EXCLUDED.source <> 'server-lifecycle' THEN EXCLUDED.source
                     WHEN sandbox_lifecycle_history.source IS NOT NULL
@@ -837,6 +900,7 @@ def upsert_from_sandbox(
                 memory_limit,
                 cpu_cores,
                 memory_gi,
+                metadata_json,
             ),
         )
 
@@ -945,9 +1009,7 @@ def list_recommendation_candidates(
           AND COALESCE(h.ended_at, h.deleted_at, %s) > %s
     """
     params: list[Any] = [period_to, now, period_from]
-    if tenant_name:
-        where += " AND h.tenant_name = %s"
-        params.append(tenant_name)
+    where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
     label_sql, label_params = _label_where("h", label)
     where += label_sql
     params.extend(label_params)
@@ -1041,6 +1103,31 @@ def mark_deleted(
         )
 
 
+def claim_blank_tenant_rows(
+    settings: Settings,
+    *,
+    tenant_name: str,
+    namespace: str,
+) -> None:
+    """Give this tenant the rows audited with an empty name in its namespace."""
+    if not settings.bff_history_enabled or _pool is None:
+        return
+    name = tenant_name.strip()
+    ns = namespace.strip()
+    if not name or not ns:
+        return
+    with _pool.connection() as conn:
+        conn.execute(
+            """
+            UPDATE sandbox_lifecycle_history
+            SET tenant_name = %s
+            WHERE (tenant_name IS NULL OR btrim(tenant_name) = '')
+              AND namespace = %s
+            """,
+            (name, ns),
+        )
+
+
 def mark_missing_as_terminated(
     settings: Settings,
     *,
@@ -1127,9 +1214,7 @@ def list_history(
         now = datetime.now(timezone.utc)
         where = "WHERE COALESCE(lifecycle_created_at, first_recorded_at) < %s"
         params: list[Any] = [period_to]
-        if tenant_name:
-            where += " AND tenant_name = %s"
-            params.append(tenant_name)
+        where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
         with _pool.connection() as conn:
             rows = conn.execute(
                 f"""
@@ -1191,10 +1276,8 @@ def list_history(
 
     offset = (page - 1) * page_size
     where = "WHERE 1=1"
-    params = []
-    if tenant_name:
-        where += " AND h.tenant_name = %s"
-        params.append(tenant_name)
+    params: list[Any] = []
+    where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
     if not include_active:
         where += " AND (h.deleted_at IS NOT NULL OR h.state = ANY(%s))"
         params.append(list(_TERMINAL))
@@ -1247,9 +1330,7 @@ def get_history_record(
         return None
     where = "WHERE h.sandbox_id = %s"
     params: list[Any] = [sandbox_id]
-    if tenant_name:
-        where += " AND h.tenant_name = %s"
-        params.append(tenant_name)
+    where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
     with _pool.connection() as conn:
         row = conn.execute(
             f"""
@@ -1435,16 +1516,14 @@ def created_series(
         "AND COALESCE(lifecycle_created_at, first_recorded_at) < %s"
     )
     params: list[Any] = [period_from, period_to]
-    if tenant_name:
-        where += " AND tenant_name = %s"
-        params.append(tenant_name)
+    where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
     with _pool.connection() as conn:
         rows = conn.execute(
             f"""
             SELECT
                 tenant_name,
                 COALESCE(lifecycle_created_at, first_recorded_at) AS created_at
-            FROM sandbox_lifecycle_history
+            FROM sandbox_lifecycle_history AS h
             {where}
             """,
             params,
@@ -1595,9 +1674,7 @@ def label_stats(
         "AND COALESCE(h.lifecycle_created_at, h.first_recorded_at) < %s"
     )
     params: list[Any] = [period_from, period_to]
-    if tenant_name:
-        where += " AND h.tenant_name = %s"
-        params.append(tenant_name)
+    where, params = _append_tenant_history_scope(where, params, settings, tenant_name, alias="h")
     meta_sql = _metadata_json_sql("h")
     with _pool.connection() as conn:
         rows = conn.execute(
@@ -1647,9 +1724,7 @@ def history_stats(
         now = datetime.now(timezone.utc)
         where = "WHERE COALESCE(lifecycle_created_at, first_recorded_at) < %s"
         params: list[Any] = [period_to]
-        if tenant_name:
-            where += " AND tenant_name = %s"
-            params.append(tenant_name)
+        where, params = _append_tenant_history_scope(where, params, settings, tenant_name)
         with _pool.connection() as conn:
             rows = conn.execute(
                 f"""
@@ -1678,11 +1753,7 @@ def history_stats(
             **aggregated,
         }
 
-    where = ""
-    params = []
-    if tenant_name:
-        where = "WHERE tenant_name = %s"
-        params.append(tenant_name)
+    where, params = _append_tenant_history_scope("", [], settings, tenant_name)
     with _pool.connection() as conn:
         row = conn.execute(
             f"""
@@ -1746,9 +1817,10 @@ def image_stats(
         return {"enabled": False, "items": []}
     where_parts = ["1=1"]
     params: list[Any] = []
-    if tenant_name:
-        where_parts.append("tenant_name = %s")
-        params.append(tenant_name)
+    clause, extra = _tenant_history_scope(tenant_name, _namespace_for_tenant(settings, tenant_name))
+    if clause:
+        where_parts.append(clause)
+        params.extend(extra)
     if period_from is not None:
         where_parts.append("COALESCE(lifecycle_created_at, first_recorded_at) >= %s")
         params.append(period_from)

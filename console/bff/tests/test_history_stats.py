@@ -21,7 +21,22 @@ from app.history.store import (
     _explicit_cpu_memory,
     _normalize_label_stat_filters,
     _validate_created_bucket,
+    _tenant_history_scope,
 )
+
+
+def test_tenant_history_scope_includes_blank_name_in_the_same_namespace():
+    clause, params = _tenant_history_scope("geip", "ns-geip", alias="h")
+    assert clause == (
+        "(h.tenant_name = %s OR ((h.tenant_name IS NULL OR btrim(h.tenant_name) = '') "
+        "AND h.namespace = %s))"
+    )
+    assert params == ["geip", "ns-geip"]
+
+
+def test_tenant_history_scope_is_name_only_without_namespace():
+    assert _tenant_history_scope("geip", "  ") == ("tenant_name = %s", ["geip"])
+    assert _tenant_history_scope(None, "ns-geip") == ("", [])
 
 
 def test_period_history_stats_keeps_overlap_and_splits_tenants():

@@ -57,7 +57,7 @@ export function SandboxListPage() {
         <Link to={`/sandboxes/${r.id}`}>{sandboxDisplayName(r)}</Link>
       ),
     },
-    sandboxLabelsColumn<Sandbox>(),
+    sandboxLabelsColumn<Sandbox>({ records: items }),
     {
       title: 'Status',
       dataIndex: ['status', 'state'],

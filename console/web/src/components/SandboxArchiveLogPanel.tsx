@@ -26,13 +26,16 @@ type Props = {
   tenant?: string;
   autoLoad?: boolean;
   maxHeight?: number;
+  /** 沙箱已销毁时归档不再变化，隐藏刷新。 */
+  allowRefresh?: boolean;
 };
 
 export function SandboxArchiveLogPanel({
   sandboxId,
   tenant,
   autoLoad = true,
-  maxHeight = 420,
+  maxHeight = 640,
+  allowRefresh = true,
 }: Props) {
   const { user } = useAuth();
   const [data, setData] = useState<DiagnosticContentResponse | null>(null);
@@ -116,9 +119,11 @@ export function SandboxArchiveLogPanel({
   return (
     <div>
       <Space style={{ marginBottom: 12 }}>
-        <Button type="primary" loading={loading} onClick={() => void fetchArchive({ pinTail: true })}>
-          刷新归档
-        </Button>
+        {allowRefresh && (
+          <Button type="primary" loading={loading} onClick={() => void fetchArchive({ pinTail: true })}>
+            刷新归档
+          </Button>
+        )}
         <Button icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
           下载归档
           {data?.archive?.objectSizeBytes != null ? ` (${data.archive.objectSizeBytes} bytes)` : ''}
@@ -140,8 +145,11 @@ export function SandboxArchiveLogPanel({
           message="内容已按 maxBytes 截断，请使用「下载归档」获取完整对象"
         />
       )}
-      {!data && !loading && (
+      {!data && !loading && allowRefresh && (
         <Typography.Text type="secondary">Select “Refresh Archive” to load logs from node-agent storage</Typography.Text>
+      )}
+      {!data && !loading && !allowRefresh && (
+        <Typography.Text type="secondary">暂无归档日志</Typography.Text>
       )}
       {data?.content != null && (
         <SandboxColoredLogViewer

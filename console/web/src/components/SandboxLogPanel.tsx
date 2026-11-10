@@ -35,7 +35,7 @@ export function SandboxLogPanel({
   tenant,
   defaultScope = 'container',
   autoLoad = true,
-  maxHeight = 420,
+  maxHeight = 640,
 }: Props) {
   const { user } = useAuth();
   const [scope, setScope] = useState(defaultScope);

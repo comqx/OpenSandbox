@@ -12,6 +12,31 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+export type LabelCount = {
+  key: string;
+  value: string;
+  count: number;
+};
+
+/** Count `key=value` pairs across the rows currently shown in a table. */
+export function aggregateLabelCounts(
+  records: readonly { metadata?: Record<string, string> | null }[],
+): LabelCount[] {
+  const counts = new Map<string, LabelCount>();
+  for (const record of records) {
+    for (const [key, value] of Object.entries(record.metadata ?? {})) {
+      if (!key || value == null || value === '') continue;
+      const pair = `${key}=${value}`;
+      const existing = counts.get(pair);
+      if (existing) existing.count += 1;
+      else counts.set(pair, { key, value, count: 1 });
+    }
+  }
+  return [...counts.values()].sort(
+    (a, b) => b.count - a.count || a.key.localeCompare(b.key) || a.value.localeCompare(b.value),
+  );
+}
+
 /** Substring match on key, value, or key=value. Space-separated terms are AND. */
 export function metadataMatchesLabelQuery(
   metadata: Record<string, string> | undefined,

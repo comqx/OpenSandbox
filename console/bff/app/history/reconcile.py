@@ -73,6 +73,11 @@ def _sync_tenant_history(
     tenant: TenantRecord,
     live_items: list[dict[str, Any]],
 ) -> None:
+    store.claim_blank_tenant_rows(
+        settings,
+        tenant_name=tenant.name,
+        namespace=tenant.namespace,
+    )
     live_ids: set[str] = set()
     for item in live_items:
         sid = item.get("id")

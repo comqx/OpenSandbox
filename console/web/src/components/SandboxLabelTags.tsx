@@ -13,13 +13,18 @@
 // limitations under the License.
 
 import { FilterOutlined } from '@ant-design/icons';
-import { Button, Input, Popover, Space, Tag } from 'antd';
+import { Button, Empty, Popover, Space, Tag } from 'antd';
 import type { ColumnType } from 'antd/es/table';
 import type { FilterDropdownProps } from 'antd/es/table/interface';
 
 import { labelTagColor } from '../utils/semanticTheme';
-import { metadataMatchesLabelQuery } from '../utils/sandboxLabels';
+import {
+  aggregateLabelCounts,
+  metadataMatchesLabelQuery,
+  type LabelCount,
+} from '../utils/sandboxLabels';
 import { consoleTagTableCellProps } from './SemanticTags';
+import './SemanticTags.css';
 
 type LabelRecord = { metadata?: Record<string, string> };
 
@@ -68,50 +73,76 @@ export function SandboxLabelTags({ metadata }: { metadata?: Record<string, strin
   );
 }
 
-function LabelFilterDropdown({ setSelectedKeys, selectedKeys, confirm, clearFilters }: FilterDropdownProps) {
+function LabelFilterDropdown({
+  setSelectedKeys,
+  selectedKeys,
+  confirm,
+  clearFilters,
+  options,
+  countHint,
+}: FilterDropdownProps & { options: LabelCount[]; countHint?: string }) {
   const value = selectedKeys[0] != null ? String(selectedKeys[0]) : '';
   return (
-    <div style={{ padding: 8, width: 220 }} onKeyDown={(event) => event.stopPropagation()}>
-      <Input
-        allowClear
-        placeholder="键、值或 key=value"
-        value={value}
-        maxLength={200}
-        onChange={(event) => {
-          const next = event.target.value;
-          setSelectedKeys(next ? [next] : []);
+    <div className="console-label-filter" onKeyDown={(event) => event.stopPropagation()}>
+      {options.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前列表没有标签" />
+      ) : (
+        <div className="console-label-filter-list" role="listbox" aria-label="标签">
+          {options.map((item) => {
+            const pair = `${item.key}=${item.value}`;
+            const selected = value === pair;
+            return (
+              <button
+                key={pair}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={
+                  selected ? 'console-label-filter-option is-selected' : 'console-label-filter-option'
+                }
+                onClick={() => {
+                  setSelectedKeys([pair]);
+                  confirm();
+                }}
+              >
+                <LabelTag labelKey={item.key} value={item.value} />
+                <span className="console-label-filter-count">{item.count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {countHint ? <div className="console-label-filter-hint">{countHint}</div> : null}
+      <Button
+        size="small"
+        disabled={!value}
+        onClick={() => {
+          clearFilters?.();
+          confirm({ closeDropdown: true });
         }}
-        onPressEnter={() => confirm()}
-        style={{ marginBottom: 8 }}
-      />
-      <Space>
-        <Button type="primary" size="small" onClick={() => confirm()}>
-          筛选
-        </Button>
-        <Button
-          size="small"
-          onClick={() => {
-            clearFilters?.();
-            confirm({ closeDropdown: true });
-          }}
-        >
-          重置
-        </Button>
-      </Space>
+      >
+        重置
+      </Button>
     </div>
   );
 }
 
 export function sandboxLabelsColumn<T extends LabelRecord>(options?: {
   filteredValue?: string;
+  records?: readonly T[];
+  labelCounts?: LabelCount[];
+  countHint?: string;
 }): ColumnType<T> {
-  const controlled = options != null;
+  const controlled = options != null && 'filteredValue' in options;
+  const counts = options?.labelCounts ?? aggregateLabelCounts(options?.records ?? []);
   return {
     title: '标签',
     key: 'labels',
     width: 220,
     onCell: () => consoleTagTableCellProps,
-    filterDropdown: (props) => <LabelFilterDropdown {...props} />,
+    filterDropdown: (props) => (
+      <LabelFilterDropdown {...props} options={counts} countHint={options?.countHint} />
+    ),
     filterIcon: (filtered) => <FilterOutlined style={{ color: filtered ? '#1677ff' : undefined }} />,
     ...(controlled
       ? { filteredValue: options.filteredValue ? [options.filteredValue] : null }
