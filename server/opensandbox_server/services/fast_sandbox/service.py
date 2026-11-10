@@ -489,10 +489,11 @@ class FastSandboxService(SandboxService, ExtensionService):
                 ) from exc
             pool = self._pool_info(create_request.namespace, create_request.pool_ref)
             snapshot_limits = request.resolved_snapshot_limits
-            effective_resources = snapshot_limits or self._pool_resources_from_info(pool)
+            pool_resources = self._pool_resources_from_info(pool)
+            observed_limits = snapshot_limits or pool_resources
             pooled_limits = {
                 key: str(value)
-                for key, value in effective_resources.items()
+                for key, value in observed_limits.items()
                 if key in {"cpu", "memory"} and value
             }
             if pooled_limits:
