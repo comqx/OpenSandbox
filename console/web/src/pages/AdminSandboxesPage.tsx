@@ -67,14 +67,6 @@ export function AdminSandboxesPage() {
 
   const columns: ColumnsType<Sandbox> = [
     {
-      title: 'Tenant',
-      dataIndex: 'tenant',
-      width: 128,
-      ellipsis: true,
-      onCell: () => consoleTagTableCellProps,
-      render: (t: string | undefined) => <TenantTag tenant={t} />,
-    },
-    {
       title: 'Name / ID',
       render: (_, r) => (
         <Link to={`/sandboxes/${r.id}?tenant=${encodeURIComponent(r.tenant ?? '')}`}>
@@ -83,8 +75,12 @@ export function AdminSandboxesPage() {
       ),
     },
     {
-      title: 'Namespace',
-      dataIndex: 'namespace',
+      title: 'Tenant',
+      dataIndex: 'tenant',
+      width: 128,
+      ellipsis: true,
+      onCell: () => consoleTagTableCellProps,
+      render: (t: string | undefined) => <TenantTag tenant={t} />,
     },
     sandboxLabelsColumn<Sandbox>({ records: visibleItems }),
     {

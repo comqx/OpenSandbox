@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Dropdown, Input, Modal, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -192,14 +192,12 @@ export function SandboxImageListPage() {
       {
         title: '操作',
         key: 'actions',
-        width: 360,
+        width: 220,
+        fixed: 'right',
         render: (_value, row) => (
           <Space size="small">
             <Button type="link" size="small" onClick={() => setPreheatImage(row)}>
               节点预热
-            </Button>
-            <Button type="link" size="small" onClick={() => setHistoryImage(row)}>
-              预热历史
             </Button>
             <Button
               type="link"
@@ -208,14 +206,44 @@ export function SandboxImageListPage() {
             >
               创建沙箱
             </Button>
-            <Button type="link" size="small" disabled={!persisted} onClick={() => openEdit(row)}>
-              编辑
-            </Button>
-            <Popconfirm title="删除这张镜像？" description="已创建的沙箱不受影响。" onConfirm={() => onDelete(row)}>
-              <Button type="link" size="small" danger disabled={!persisted}>
-                删除
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  {
+                    key: 'history',
+                    label: '预热历史',
+                    onClick: () => setHistoryImage(row),
+                  },
+                  {
+                    key: 'edit',
+                    label: '编辑',
+                    disabled: !persisted,
+                    onClick: () => openEdit(row),
+                  },
+                  {
+                    key: 'delete',
+                    label: '删除',
+                    danger: true,
+                    disabled: !persisted,
+                    onClick: () => {
+                      Modal.confirm({
+                        title: '删除这张镜像？',
+                        content: '已创建的沙箱不受影响。',
+                        okText: '删除',
+                        okButtonProps: { danger: true },
+                        cancelText: '取消',
+                        onOk: () => onDelete(row),
+                      });
+                    },
+                  },
+                ],
+              }}
+            >
+              <Button type="link" size="small">
+                更多
               </Button>
-            </Popconfirm>
+            </Dropdown>
           </Space>
         ),
       },

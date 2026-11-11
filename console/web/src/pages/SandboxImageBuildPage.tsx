@@ -33,6 +33,7 @@ import {
   Input,
   Drawer,
   Modal,
+  Popconfirm,
   Radio,
   Row,
   Space,
@@ -989,9 +990,18 @@ export function SandboxImageBuildPage() {
           >
             {row.latestBuild?.status === 'building' ? '查看日志' : '构建镜像'}
           </Button>
-          <Button type="link" size="small" danger onClick={() => void handleDeleteDraft(row.id, row.tenantId)}>
-            删除
-          </Button>
+          <Popconfirm
+            title={`删除「${row.displayName}」？`}
+            description="草稿和已上传的构建文件会一起删除。"
+            okText="删除"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+            onConfirm={() => handleDeleteDraft(row.id, row.tenantId)}
+          >
+            <Button type="link" size="small" danger>
+              删除
+            </Button>
+          </Popconfirm>
         </Space>
       ),
     },
@@ -1197,15 +1207,24 @@ export function SandboxImageBuildPage() {
                   <Tag color={selectedFile.encoding === 'utf-8' ? 'blue' : 'purple'}>
                     {selectedFile.encoding}
                   </Tag>
-                  <Button
-                    danger
-                    size="small"
-                    icon={<DeleteOutlined />}
+                  <Popconfirm
+                    title={`删除「${selectedFile.relativePath}」？`}
+                    description="文件会从构建上下文中移除。"
+                    okText="删除"
+                    okButtonProps={{ danger: true }}
+                    cancelText="取消"
                     disabled={selectedFile.relativePath === dockerfilePath}
-                    onClick={() => removeFile(selectedFile.relativePath)}
+                    onConfirm={() => removeFile(selectedFile.relativePath)}
                   >
-                    删除
-                  </Button>
+                    <Button
+                      danger
+                      size="small"
+                      icon={<DeleteOutlined />}
+                      disabled={selectedFile.relativePath === dockerfilePath}
+                    >
+                      删除
+                    </Button>
+                  </Popconfirm>
                 </Space>
               ) : null
             }
