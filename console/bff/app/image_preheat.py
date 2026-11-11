@@ -161,7 +161,7 @@ def build_preheat_pod(
             {
                 "name": "preheat",
                 "image": image_uri,
-                "imagePullPolicy": "IfNotPresent",
+                "imagePullPolicy": "Always",
                 "command": list(NOOP_COMMAND),
                 "resources": {
                     "requests": {"cpu": "100m", "memory": "512Mi"},

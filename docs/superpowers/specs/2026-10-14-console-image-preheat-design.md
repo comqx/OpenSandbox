@@ -19,7 +19,7 @@ The BFF creates one Pod per selected node through the Kubernetes API. It does no
 
 - The Pod is pinned with `nodeName`.
 - `restartPolicy` is `Never`. `activeDeadlineSeconds` is 1200.
-- The container image is the catalog `imageUri`. `imagePullPolicy` is `IfNotPresent`.
+- The container image is the catalog `imageUri`. `imagePullPolicy` is `Always`, so a tag already present on the node is still checked against the registry and pulled when the digest changed.
 - `command` is `["/opensandbox-preheat-noop"]`, so kubelet pulls the image and does not run the image entrypoint.
 - `automountServiceAccountToken` is false. The Pod is not privileged and does not set `hostPath` or `hostNetwork`.
 - Requests and limits are `cpu: 100m`, `memory: 512Mi`. A 1Mi limit OOM-kills the pod sandbox before the image pull starts.

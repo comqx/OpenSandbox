@@ -127,7 +127,7 @@ def test_build_preheat_pod_pulls_without_starting_a_sandbox():
     assert pod["spec"]["activeDeadlineSeconds"] == 1200
     assert pod["spec"]["imagePullSecrets"] == [{"name": "registry-pull"}]
     assert container["image"] == "hub.example.com/python:3.12"
-    assert container["imagePullPolicy"] == "IfNotPresent"
+    assert container["imagePullPolicy"] == "Always"
     assert container["command"] == ["/opensandbox-preheat-noop"]
     assert container["resources"]["limits"]["memory"] == "512Mi"
     assert "securityContext" not in container
