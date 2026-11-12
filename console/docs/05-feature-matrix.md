@@ -22,7 +22,7 @@ Core lifecycle flows go through the **BFF**; optional **server lifecycle audit**
 | Endpoint | ✅ | `.../endpoints/{port}` | detail |
 | Sandbox shell | ✅ | WebSocket bridge to execd PTY | `/sandboxes/:id/shell` |
 | Runtime / TTL summary | ✅ | `runtimeSummary` | list / detail |
-| Pause / resume | 🔶 | pause / resume | detail |
+| Pause / resume | 🔶 | pause / resume | list / detail |
 | Tenant overview KPI | ✅ | list aggregation | `/` |
 | Label stats | ✅ | `GET /api/history/label-stats` | `/history/label-stats` |
 | Sandbox image list | ✅ | `/api/images/catalog` | `/images/list` |

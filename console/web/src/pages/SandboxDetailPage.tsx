@@ -20,6 +20,7 @@ import { adminApi, ApiError, historyApi, sandboxApi } from '../api/client';
 import { SandboxArchiveLogPanel } from '../components/SandboxArchiveLogPanel';
 import { SandboxLogPanel } from '../components/SandboxLogPanel';
 import { SandboxMonitorPanel } from '../components/SandboxMonitorPanel';
+import { SandboxPauseResumeActions } from '../components/SandboxPauseResumeActions';
 import { SandboxStateTag, TenantTag } from '../components/SemanticTags';
 import type { Sandbox, SandboxHistoryItem } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -41,6 +42,7 @@ export function SandboxDetailPage() {
   const [loading, setLoading] = useState(true);
   const [renewOpen, setRenewOpen] = useState(false);
   const [renewHours, setRenewHours] = useState(1);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [endpointPort, setEndpointPort] = useState<number>(8080);
   const [endpointInfo, setEndpointInfo] = useState<Record<string, unknown> | null>(null);
   const [logTab, setLogTab] = useState('live');
@@ -54,6 +56,8 @@ export function SandboxDetailPage() {
             get: () => adminApi.getSandbox(id, adminTenant),
             remove: () => adminApi.removeSandbox(id, adminTenant),
             renew: (expiresAt: string) => adminApi.renewSandbox(id, adminTenant, expiresAt),
+            pause: () => adminApi.pauseSandbox(id, adminTenant),
+            resume: () => adminApi.resumeSandbox(id, adminTenant),
             endpoint: (port: number) => adminApi.sandboxEndpoint(id, adminTenant, port),
           }
         : id
@@ -61,6 +65,8 @@ export function SandboxDetailPage() {
               get: () => sandboxApi.get(id),
               remove: () => sandboxApi.remove(id),
               renew: (expiresAt: string) => sandboxApi.renewExpiration(id, expiresAt),
+              pause: () => sandboxApi.pause(id),
+              resume: () => sandboxApi.resume(id),
               endpoint: (port: number) => sandboxApi.endpoint(id, port),
             }
           : null,
@@ -136,6 +142,21 @@ export function SandboxDetailPage() {
         navigate(isAdminProxy ? '/admin/sandboxes' : '/sandboxes');
       },
     });
+  };
+
+  const runLifecycle = async (action: 'pause' | 'resume') => {
+    if (!api) return;
+    setLifecycleBusy(true);
+    try {
+      if (action === 'pause') await api.pause();
+      else await api.resume();
+      message.success(action === 'pause' ? '已提交暂停' : '已提交恢复');
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : action === 'pause' ? '暂停失败' : '恢复失败');
+    } finally {
+      setLifecycleBusy(false);
+    }
   };
 
   const onRenew = async () => {
@@ -299,12 +320,24 @@ export function SandboxDetailPage() {
                           </Descriptions.Item>
                         </Descriptions>
                         <Space style={{ marginTop: 16 }} wrap>
-                          <Button onClick={() => setRenewOpen(true)}>续期</Button>
-                          <Button danger onClick={onDelete}>
+                          <SandboxPauseResumeActions
+                            state={state}
+                            busy={lifecycleBusy}
+                            variant="button"
+                            onPause={() => runLifecycle('pause')}
+                            onResume={() => runLifecycle('resume')}
+                          />
+                          <Button color="blue" variant="outlined" onClick={() => setRenewOpen(true)}>
+                            续期
+                          </Button>
+                          <Button color="danger" variant="outlined" onClick={onDelete}>
                             删除
                           </Button>
                           <Button onClick={() => void load()}>刷新</Button>
                           <Button
+                            className="sandbox-action sandbox-action--shell"
+                            color="geekblue"
+                            variant="outlined"
                             disabled={state !== 'Running' || !id}
                             onClick={() =>
                               id &&

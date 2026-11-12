@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Modal, Table, Tag, message } from 'antd';
+import { Alert, Modal, Table, Tag, Tooltip, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { imageCatalogApi } from '../api/client';
 import type { PreheatHistoryItem, SandboxImageCatalogItem } from '../api/types';
@@ -25,6 +25,29 @@ const STATE_LABEL: Record<PreheatHistoryItem['state'], { text: string; color: st
   succeeded: { text: '成功', color: 'success' },
   failed: { text: '失败', color: 'error' },
 };
+
+const MESSAGE_CELL_STYLE: CSSProperties = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 3,
+  overflow: 'hidden',
+  wordBreak: 'break-all',
+  overflowWrap: 'anywhere',
+  whiteSpace: 'normal',
+};
+
+function PreheatMessage({ value }: { value?: string }) {
+  const text = value?.trim();
+  if (!text) return '—';
+  return (
+    <Tooltip
+      title={<span style={{ wordBreak: 'break-all' }}>{text}</span>}
+      overlayStyle={{ maxWidth: 560 }}
+    >
+      <span style={MESSAGE_CELL_STYLE}>{text}</span>
+    </Tooltip>
+  );
+}
 
 export function ImagePreheatHistoryDialog({
   image,
@@ -72,9 +95,9 @@ export function ImagePreheatHistoryDialog({
   }, [open, image]);
 
   const columns: ColumnsType<PreheatHistoryItem> = [
-    { title: '开始时间', dataIndex: 'createdAt', width: 180, render: (value?: string) => formatDateTime(value) },
-    { title: '租户', dataIndex: 'tenant', width: 120 },
-    { title: '节点', dataIndex: 'nodeName' },
+    { title: '开始时间', dataIndex: 'createdAt', width: 184, render: (value?: string) => formatDateTime(value) },
+    { title: '租户', dataIndex: 'tenant', width: 120, ellipsis: true },
+    { title: '节点', dataIndex: 'nodeName', width: 188, ellipsis: true },
     {
       title: '状态',
       dataIndex: 'state',
@@ -84,7 +107,12 @@ export function ImagePreheatHistoryDialog({
         return <Tag color={label.color}>{label.text}</Tag>;
       },
     },
-    { title: '说明', dataIndex: 'message', render: (value?: string) => value || '—' },
+    {
+      title: '说明',
+      dataIndex: 'message',
+      onCell: () => ({ style: { overflow: 'hidden', wordBreak: 'break-all' } }),
+      render: (value?: string) => <PreheatMessage value={value} />,
+    },
   ];
 
   return (
@@ -95,6 +123,7 @@ export function ImagePreheatHistoryDialog({
       footer={null}
       onCancel={onClose}
       destroyOnClose
+      styles={{ body: { overflowX: 'hidden' } }}
     >
       {!persisted && (
         <Alert
@@ -108,6 +137,7 @@ export function ImagePreheatHistoryDialog({
       <Table<PreheatHistoryItem>
         rowKey="id"
         size="small"
+        tableLayout="fixed"
         loading={loading}
         columns={columns}
         dataSource={items}

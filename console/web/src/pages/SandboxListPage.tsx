@@ -21,6 +21,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { sandboxApi } from '../api/client';
 import type { Sandbox } from '../api/types';
 import { sandboxLabelsColumn } from '../components/SandboxLabelTags';
+import { SandboxPauseResumeActions } from '../components/SandboxPauseResumeActions';
 import { SandboxStateTag } from '../components/SemanticTags';
 import { formatDateTime, formatDuration, SANDBOX_STATES, sandboxDisplayName } from '../utils/format';
 import { sandboxShellPath } from '../utils/shellPath';
@@ -32,6 +33,7 @@ export function SandboxListPage() {
   const [items, setItems] = useState<Sandbox[]>([]);
   const [snapshotTarget, setSnapshotTarget] = useState<Sandbox | null>(null);
   const [snapshotSubmitting, setSnapshotSubmitting] = useState(false);
+  const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -49,6 +51,20 @@ export function SandboxListPage() {
   useEffect(() => {
     void load();
   }, [stateFilter]);
+
+  const runLifecycle = async (id: string, action: 'pause' | 'resume') => {
+    setLifecycleBusyId(id);
+    try {
+      if (action === 'pause') await sandboxApi.pause(id);
+      else await sandboxApi.resume(id);
+      message.success(action === 'pause' ? '已提交暂停' : '已提交恢复');
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : action === 'pause' ? '暂停失败' : '恢复失败');
+    } finally {
+      setLifecycleBusyId(null);
+    }
+  };
 
   const columns: ColumnsType<Sandbox> = [
     {
@@ -87,7 +103,7 @@ export function SandboxListPage() {
     },
     {
       title: '操作',
-      width: 220,
+      width: 280,
       render: (_, r) => (
         <Space>
           <Link to={`/sandboxes/${r.id}?tab=logs`}>日志</Link>
@@ -96,6 +112,13 @@ export function SandboxListPage() {
           ) : (
             <Typography.Text type="secondary">Shell</Typography.Text>
           )}
+          <SandboxPauseResumeActions
+            state={r.status?.state}
+            busy={lifecycleBusyId === r.id}
+            variant="link"
+            onPause={() => runLifecycle(r.id, 'pause')}
+            onResume={() => runLifecycle(r.id, 'resume')}
+          />
           <Button
             type="link"
             size="small"

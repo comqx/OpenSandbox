@@ -21,6 +21,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api/client';
 import { AdminTenantSelect, ALL_TENANTS, tenantFilterToQuery } from '../components/AdminTenantSelect';
 import { sandboxLabelsColumn } from '../components/SandboxLabelTags';
+import { SandboxPauseResumeActions } from '../components/SandboxPauseResumeActions';
 import type { Sandbox } from '../api/types';
 import { consoleTagTableCellProps, SandboxStateTag, TenantTag } from '../components/SemanticTags';
 import { formatDuration, SANDBOX_STATES, sandboxDisplayName } from '../utils/format';
@@ -39,6 +40,7 @@ export function AdminSandboxesPage() {
   >([]);
   const [snapshotTarget, setSnapshotTarget] = useState<Sandbox | null>(null);
   const [snapshotSubmitting, setSnapshotSubmitting] = useState(false);
+  const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -58,6 +60,20 @@ export function AdminSandboxesPage() {
   useEffect(() => {
     void load();
   }, [stateFilter, tenantFilter]);
+
+  const runLifecycle = async (id: string, tenant: string, action: 'pause' | 'resume') => {
+    setLifecycleBusyId(id);
+    try {
+      if (action === 'pause') await adminApi.pauseSandbox(id, tenant);
+      else await adminApi.resumeSandbox(id, tenant);
+      message.success(action === 'pause' ? '已提交暂停' : '已提交恢复');
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : action === 'pause' ? '暂停失败' : '恢复失败');
+    } finally {
+      setLifecycleBusyId(null);
+    }
+  };
 
   const visibleItems = useMemo(() => {
     const needle = idQuery.trim().toLowerCase();
@@ -104,34 +120,46 @@ export function AdminSandboxesPage() {
     {
       title: '操作',
       key: 'actions',
-      width: 300,
+      width: 360,
       fixed: 'right',
-      render: (_, r) => (
-        <Space>
-          <Link to={`/sandboxes/${r.id}?tenant=${encodeURIComponent(r.tenant ?? '')}&tab=logs`}>
-            监控日志
-          </Link>
-          <Link
-            to={`/diagnostics?sandboxId=${encodeURIComponent(r.id)}&tenant=${encodeURIComponent(r.tenant ?? '')}`}
-          >
-            Diagnostics
-          </Link>
-          {r.status?.state === 'Running' ? (
-            <Link to={sandboxShellPath(r.id, r.tenant)}>Shell</Link>
-          ) : (
-            <Typography.Text type="secondary">Shell</Typography.Text>
-          )}
-          <Button
-            type="link"
-            size="small"
-            style={{ padding: 0 }}
-            disabled={!r.tenant || r.status?.state !== 'Running'}
-            onClick={() => setSnapshotTarget(r)}
-          >
-            生成快照
-          </Button>
-        </Space>
-      ),
+      render: (_, r) => {
+        const tenant = r.tenant;
+        return (
+          <Space>
+            <Link to={`/sandboxes/${r.id}?tenant=${encodeURIComponent(tenant ?? '')}&tab=logs`}>
+              监控日志
+            </Link>
+            <Link
+              to={`/diagnostics?sandboxId=${encodeURIComponent(r.id)}&tenant=${encodeURIComponent(tenant ?? '')}`}
+            >
+              Diagnostics
+            </Link>
+            {r.status?.state === 'Running' ? (
+              <Link to={sandboxShellPath(r.id, tenant)}>Shell</Link>
+            ) : (
+              <Typography.Text type="secondary">Shell</Typography.Text>
+            )}
+            {tenant ? (
+              <SandboxPauseResumeActions
+                state={r.status?.state}
+                busy={lifecycleBusyId === r.id}
+                variant="link"
+                onPause={() => runLifecycle(r.id, tenant, 'pause')}
+                onResume={() => runLifecycle(r.id, tenant, 'resume')}
+              />
+            ) : null}
+            <Button
+              type="link"
+              size="small"
+              style={{ padding: 0 }}
+              disabled={!tenant || r.status?.state !== 'Running'}
+              onClick={() => setSnapshotTarget(r)}
+            >
+              生成快照
+            </Button>
+          </Space>
+        );
+      },
     },
   ];
 
