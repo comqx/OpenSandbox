@@ -35,7 +35,12 @@ import websockets
 from click.testing import CliRunner
 from opensandbox.exceptions import SandboxApiException
 from opensandbox.models.diagnostics import DiagnosticContent, DiagnosticContext
-from opensandbox.models.execd import Execution, ExecutionComplete, ExecutionError
+from opensandbox.models.execd import (
+    CommandLogs,
+    Execution,
+    ExecutionComplete,
+    ExecutionError,
+)
 from opensandbox.models.sandboxes import (
     PagedSnapshotInfos,
     PaginationInfo,
@@ -134,6 +139,7 @@ class TestConfigInit:
         cfg_path = tmp_path / "config.toml"
         cfg_path.write_text("existing")
         result = runner.invoke(cli, ["--config", str(cfg_path), "config", "init"])
+        assert result.exit_code == 1
         assert "already exists" in result.output
 
 
@@ -172,6 +178,14 @@ class TestConfigShow:
         assert result.exit_code == 0
         data = json.loads(result.output)
         assert data["request_timeout"] == 45
+
+    def test_zero_request_timeout_flag_is_rejected(self, runner: CliRunner) -> None:
+        result = runner.invoke(
+            cli, ["--request-timeout", "0", "config", "show", "-o", "json"]
+        )
+        assert result.exit_code != 0
+        assert "positive" in result.output
+        assert '"request_timeout": 30' not in result.output
 
 
 class TestConfigSet:
@@ -1300,6 +1314,20 @@ class TestTemplateCommands:
         mock_mgr.delete_template.assert_called_once_with("tpl_abc")
         mock_mgr.list_templates.assert_called_once()
 
+    def test_get_table_includes_manifest_ref(self, runner: CliRunner) -> None:
+        mock_mgr = MagicMock()
+        info = _make_template_info("Succeeded")
+        info.status = TemplateStatus(
+            phase="Succeeded",
+            manifest_ref="s3://bucket/publish/manifest.json",
+        )
+        mock_mgr.get_template.return_value = info
+
+        result = _invoke(runner, ["template", "get", "tpl_abc"], manager=mock_mgr)
+
+        assert result.exit_code == 0
+        assert "s3://bucket/publish/manifest.json" in result.output
+
 
 def _make_snapshot_info(state: str = "Succeeded") -> SnapshotInfo:
     return SnapshotInfo(
@@ -1520,6 +1548,46 @@ class TestSandboxMetrics:
         assert items[1]["status"] == "warning"
         assert items[1]["message"] == "Metrics stream error: failed to get CPU percent"
         assert items[2]["cpu_used_percentage"] == 18.0
+
+
+    def test_metrics_watch_continues_after_a_malformed_line(
+        self, runner: CliRunner
+    ) -> None:
+        class _FakeResponse:
+            def __init__(self) -> None:
+                self.lines = [
+                    'data: {"cpu_count": 2, "cpu_used_pct": 12.5, "mem_total_mib": 1024, "mem_used_mib": 256, "timestamp": 1710000000000}',
+                    "data: {",
+                    'data: {"cpu_used_pct": 1.0}',
+                    'data: {"cpu_count": 2, "cpu_used_pct": 18.0, "mem_total_mib": 1024, "mem_used_mib": 300, "timestamp": 1710000001000}',
+                ]
+
+            def __enter__(self) -> _FakeResponse:
+                return self
+
+            def __exit__(self, exc_type, exc, tb) -> None:
+                return None
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def iter_lines(self):
+                yield from self.lines
+
+        mock_sb = MagicMock()
+        mock_sb.metrics._httpx_client.stream.return_value = _FakeResponse()
+
+        result = _invoke(
+            runner,
+            ["sandbox", "metrics", "sb-1", "--watch", "-o", "json"],
+            sandbox=mock_sb,
+        )
+
+        assert result.exit_code == 0, result.output
+        assert result.output.count("Metrics stream error") >= 2
+        assert "invalid JSON" in result.output
+        assert "12.5" in result.output
+        assert "18.0" in result.output
 
 
 class TestSandboxEndpoint:
@@ -2377,6 +2445,41 @@ class TestCommandRun:
         )
         assert result.exit_code != 0
         assert "Allowed values: raw" in result.output
+
+
+class TestCommandLogs:
+    @pytest.mark.parametrize("cursor", [0, 424242])
+    def test_table_includes_next_cursor(self, runner: CliRunner, cursor: int) -> None:
+        mock_sb = MagicMock()
+        mock_sb.commands.get_background_command_logs.return_value = CommandLogs(
+            content="hello-from-exec",
+            cursor=cursor,
+        )
+
+        result = _invoke(
+            runner, ["command", "logs", "sb-1", "exec-1"], sandbox=mock_sb
+        )
+
+        assert result.exit_code == 0
+        assert "hello-from-exec" in result.output
+        assert str(cursor) in result.output.split()
+
+    def test_raw_logs_stay_the_payload(self, runner: CliRunner) -> None:
+        mock_sb = MagicMock()
+        mock_sb.commands.get_background_command_logs.return_value = CommandLogs(
+            content="hello-from-exec",
+            cursor=424242,
+        )
+
+        result = _invoke(
+            runner,
+            ["command", "logs", "sb-1", "exec-1", "-o", "raw"],
+            sandbox=mock_sb,
+        )
+
+        assert result.exit_code == 0
+        assert "hello-from-exec" in result.output
+        assert "424242" not in result.output
 
 
 class TestCommandInterrupt:
