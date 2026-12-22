@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     bff_session_secret: str
     bff_admin_token: str
     bff_cookie_secure: bool = False
-    bff_cors_origins: str = "*"
+    bff_cors_origins: str = "http://localhost:5173"
     bff_aggregate_cache_seconds: int = 0
     bff_http_timeout_seconds: float = 30.0
     # Empty follows LIFECYCLE_API_BASE. Set http or https when execd endpoints omit a scheme.
@@ -103,9 +103,13 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        if self.bff_cors_origins.strip() == "*":
-            return ["*"]
-        return [o.strip() for o in self.bff_cors_origins.split(",") if o.strip()]
+        origins = [origin.strip() for origin in self.bff_cors_origins.split(",") if origin.strip()]
+        if any(origin == "*" for origin in origins):
+            raise ValueError(
+                "BFF_CORS_ORIGINS must list explicit origins; '*' is rejected "
+                "because session cookies are sent with credentials"
+            )
+        return origins
 
 
 @lru_cache

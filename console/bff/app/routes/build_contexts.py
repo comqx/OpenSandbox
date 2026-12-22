@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.build_context import service as build_service
@@ -152,13 +152,14 @@ async def delete_build_context_file(
     path: str,
     payload: dict = Depends(get_session_payload),
     tenant: str | None = Query(default=None),
-) -> None:
+) -> Response:
     settings = get_settings()
     tenant_id = _tenant_scope(payload, tenant)
     try:
         build_service.delete_file(settings, tenant_id, context_id, path, actor_label(payload))
     except BuildContextError as exc:
         raise _error(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{context_id}/tar")
@@ -250,10 +251,11 @@ async def delete_build_context(
     context_id: str,
     payload: dict = Depends(get_session_payload),
     tenant: str | None = Query(default=None),
-) -> None:
+) -> Response:
     settings = get_settings()
     tenant_id = _tenant_scope(payload, tenant)
     try:
         build_service.delete_context(settings, tenant_id, context_id)
     except BuildContextError as exc:
         raise _error(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
