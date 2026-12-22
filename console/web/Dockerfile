@@ -20,6 +20,8 @@ ARG NGINX_IMAGE=nginx:1.27-alpine
 
 FROM ${NODE_IMAGE} AS build
 ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG VITE_IMAGE_BUILD_REGISTRY_PREFIX=
+ENV VITE_IMAGE_BUILD_REGISTRY_PREFIX=${VITE_IMAGE_BUILD_REGISTRY_PREFIX}
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --registry="${NPM_REGISTRY}" --fetch-retries=5 --fetch-timeout=300000

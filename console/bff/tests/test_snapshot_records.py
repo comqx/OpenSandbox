@@ -34,13 +34,13 @@ _SANDBOX_ID = "11111111-1111-4111-8111-111111111111"
 
 def test_snapshot_image_uri_uses_namespace_and_sandbox_id():
     assert (
-        snapshot_image_uri("hub.glodon.com/glodon-pub/snapshots", "geip", _SANDBOX_ID)
-        == f"hub.glodon.com/glodon-pub/snapshots:geip-{_SANDBOX_ID}"
+        snapshot_image_uri("hub.example.com/snapshots", "tenant-a", _SANDBOX_ID)
+        == f"hub.example.com/snapshots:tenant-a-{_SANDBOX_ID}"
     )
-    assert snapshot_image_uri(" hub.example/snapshots/ ", "gdds", _SANDBOX_ID) == (
-        f"hub.example/snapshots:gdds-{_SANDBOX_ID}"
+    assert snapshot_image_uri(" hub.example/snapshots/ ", "tenant-b", _SANDBOX_ID) == (
+        f"hub.example/snapshots:tenant-b-{_SANDBOX_ID}"
     )
-    assert snapshot_image_uri("", "geip", _SANDBOX_ID) == ""
+    assert snapshot_image_uri("", "tenant-a", _SANDBOX_ID) == ""
 
 
 def test_description_from_body():
@@ -59,14 +59,14 @@ def test_apply_snapshot_view_prefers_stored_remark_and_default_image():
         stored={
             "description": "回滚点",
             "image_uri": "",
-            "namespace": "geip",
+            "namespace": "tenant-a",
             "sandbox_id": _SANDBOX_ID,
         },
-        registry="hub.glodon.com/glodon-pub/snapshots",
+        registry="hub.example.com/snapshots",
         namespace="other",
     )
     assert got["description"] == "回滚点"
-    assert got["image"] == f"hub.glodon.com/glodon-pub/snapshots:geip-{_SANDBOX_ID}"
+    assert got["image"] == f"hub.example.com/snapshots:tenant-a-{_SANDBOX_ID}"
 
 
 def test_apply_snapshot_view_fills_image_without_a_stored_row():
@@ -74,11 +74,11 @@ def test_apply_snapshot_view_fills_image_without_a_stored_row():
     got = apply_snapshot_view(
         item,
         stored=None,
-        registry="hub.glodon.com/glodon-pub/snapshots",
-        namespace="gdds",
+        registry="hub.example.com/snapshots",
+        namespace="tenant-b",
     )
     assert got["sandboxId"] == _SANDBOX_ID
-    assert got["image"] == f"hub.glodon.com/glodon-pub/snapshots:gdds-{_SANDBOX_ID}"
+    assert got["image"] == f"hub.example.com/snapshots:tenant-b-{_SANDBOX_ID}"
     assert "description" not in got
 
 
@@ -87,10 +87,10 @@ def test_apply_snapshot_view_prefers_committed_restore_image():
         {"id": "snap-1", "sandboxId": _SANDBOX_ID, "status": {"state": "Ready"}},
         stored={"image_uri": "hub.example/snapshots:stored"},
         registry="hub.example/snapshots",
-        namespace="geip",
-        restore_image="hub.glodon.com/glodon-pub/snapshots:geip-real",
+        namespace="tenant-a",
+        restore_image="hub.example.com/snapshots:tenant-a-restored",
     )
-    assert got["image"] == "hub.glodon.com/glodon-pub/snapshots:geip-real"
+    assert got["image"] == "hub.example.com/snapshots:tenant-a-restored"
 
 
 def test_load_snapshot_restore_images_reads_restore_config(monkeypatch):
@@ -129,21 +129,21 @@ def test_backfill_snapshot_image_updates_empty_row(monkeypatch):
     monkeypatch.setattr("app.snapshot_records.history_connection", _connection)
     backfill_snapshot_image(
         snapshot_id="snap-1",
-        tenant_name="geip",
-        namespace="geip",
+        tenant_name="tenant-a",
+        namespace="tenant-a",
         sandbox_id=_SANDBOX_ID,
-        image_uri="hub.example/snapshots:geip-real",
+        image_uri="hub.example/snapshots:tenant-a-restored",
         stored={"image_uri": ""},
     )
     backfill_snapshot_image(
         snapshot_id="snap-1",
-        tenant_name="geip",
-        namespace="geip",
+        tenant_name="tenant-a",
+        namespace="tenant-a",
         sandbox_id=_SANDBOX_ID,
         image_uri="hub.example/snapshots:other",
         stored={"image_uri": "hub.example/snapshots:kept"},
     )
-    assert updated == [("hub.example/snapshots:geip-real", "snap-1")]
+    assert updated == [("hub.example/snapshots:tenant-a-restored", "snap-1")]
 
 
 def test_forget_snapshot_keeps_row_when_delete_fails(monkeypatch):
@@ -169,20 +169,20 @@ def test_catalog_image_requires_ready_snapshot(tmp_path):
             bff_image_catalog_path=str(tmp_path / "catalog.json"),
         )
     )
-    image = f"hub.example/snapshots:geip-{_SANDBOX_ID}"
+    image = f"hub.example/snapshots:tenant-a-{_SANDBOX_ID}"
     with pytest.raises(SnapshotRecordError) as creating:
         catalog_image_for_ready_snapshot(
             {"status": {"state": "Creating"}, "image": image},
-            actor="geip",
-            maintainer="geip",
+            actor="tenant-a",
+            maintainer="tenant-a",
         )
     assert creating.value.code == "SNAPSHOT_NOT_READY"
     assert list_images()["items"] == []
 
     created = catalog_image_for_ready_snapshot(
         {"status": {"state": "Ready"}, "image": image},
-        actor="geip",
-        maintainer="geip",
+        actor="tenant-a",
+        maintainer="tenant-a",
     )
     assert list_images()["items"] == []
     stored = get_image(created["id"])

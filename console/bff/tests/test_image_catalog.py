@@ -49,10 +49,10 @@ def test_file_catalog_roundtrip(tmp_path):
             "systemPackages": ["git", "git", " curl "],
             "runtimePackages": ["Python 3.12"],
         },
-        "gcbp",
+        "tenant-b",
     )
-    assert created["maintainer"] == "gcbp"
-    assert created["createdBy"] == "gcbp"
+    assert created["maintainer"] == "tenant-b"
+    assert created["createdBy"] == "tenant-b"
     assert created["scenarios"] == ["数据分析", "Agent"]
     assert created["systemPackages"] == ["git", "curl"]
 
@@ -64,7 +64,7 @@ def test_file_catalog_roundtrip(tmp_path):
     with pytest.raises(ImageCatalogError) as duplicate:
         create_image(
             {"displayName": "dup", "imageUri": "hub.example.com/python:3.12"},
-            "gcbp",
+            "tenant-b",
         )
     assert duplicate.value.status_code == 409
 
@@ -86,7 +86,7 @@ def test_file_catalog_roundtrip(tmp_path):
 def test_rejects_image_uri_with_whitespace(tmp_path):
     init_image_catalog(_settings(str(tmp_path / "catalog.json")))
     with pytest.raises(ImageCatalogError) as exc:
-        create_image({"displayName": "x", "imageUri": "bad image"}, "gcbp")
+        create_image({"displayName": "x", "imageUri": "bad image"}, "tenant-b")
     assert exc.value.status_code == 400
 
 
@@ -94,19 +94,19 @@ def test_unlisted_snapshot_image_stays_out_of_the_shared_list(tmp_path):
     init_image_catalog(_settings(str(tmp_path / "catalog.json")))
     public = create_image(
         {"displayName": "Python", "imageUri": "hub.example.com/python:3.12"},
-        "gcbp",
+        "tenant-b",
     )
     hidden = ensure_unlisted_image(
-        "hub.example.com/snapshots:geip-sandbox",
-        "geip-sandbox",
-        "geip",
-        "geip",
+        "hub.example.com/snapshots:tenant-a-sandbox",
+        "tenant-a-sandbox",
+        "tenant-a",
+        "tenant-a",
     )
     again = ensure_unlisted_image(
-        "hub.example.com/snapshots:geip-sandbox",
-        "geip-sandbox",
-        "geip",
-        "geip",
+        "hub.example.com/snapshots:tenant-a-sandbox",
+        "tenant-a-sandbox",
+        "tenant-a",
+        "tenant-a",
     )
 
     assert "listed" not in public
@@ -117,12 +117,12 @@ def test_unlisted_snapshot_image_stays_out_of_the_shared_list(tmp_path):
     stored = get_image(hidden["id"])
     assert stored is not None
     assert stored["listed"] is False
-    assert stored["imageUri"] == "hub.example.com/snapshots:geip-sandbox"
+    assert stored["imageUri"] == "hub.example.com/snapshots:tenant-a-sandbox"
 
 
 def test_readonly_without_store():
     init_image_catalog(_settings(""))
     assert list_images() == {"persisted": False, "source": "none", "items": []}
     with pytest.raises(ImageCatalogError) as exc:
-        create_image({"displayName": "x", "imageUri": "python:3.12"}, "gcbp")
+        create_image({"displayName": "x", "imageUri": "python:3.12"}, "tenant-b")
     assert exc.value.status_code == 503

@@ -3227,7 +3227,7 @@ class TestSharedNamespaceTenantIsolation:
     async def test_create_stamps_tenant_label(
         self, k8s_service, create_sandbox_request, mock_workload
     ):
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             k8s_service.workload_provider.create_workload.return_value = {
                 "name": "test-sandbox-123",
@@ -3239,20 +3239,20 @@ class TestSharedNamespaceTenantIsolation:
             await k8s_service.create_sandbox(create_sandbox_request)
 
             labels = k8s_service.workload_provider.create_workload.call_args.kwargs["labels"]
-            assert labels["opensandbox.io/tenant"] == "gdds"
+            assert labels["opensandbox.io/tenant"] == "tenant-a"
         finally:
             self._clear_tenant(previous)
 
     def test_list_hides_other_tenant_keeps_own_and_legacy(
         self, k8s_service, mock_workload
     ):
-        own = self._labeled_workload(mock_workload, "own-id", "gdds")
-        other = self._labeled_workload(mock_workload, "other-id", "geip")
+        own = self._labeled_workload(mock_workload, "own-id", "tenant-a")
+        other = self._labeled_workload(mock_workload, "other-id", "tenant-b")
         legacy = self._labeled_workload(mock_workload, "legacy-id", None)
         k8s_service.workload_provider.list_workloads.return_value = [own, other, legacy]
         self._stub_list_status(k8s_service)
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             from opensandbox_server.api.schema import PaginationRequest
 
@@ -3264,11 +3264,11 @@ class TestSharedNamespaceTenantIsolation:
             self._clear_tenant(previous)
 
     def test_get_other_tenant_returns_404(self, k8s_service, mock_workload):
-        other = self._labeled_workload(mock_workload, "other-id", "geip")
+        other = self._labeled_workload(mock_workload, "other-id", "tenant-b")
         k8s_service.workload_provider.get_workload.return_value = other
         self._stub_list_status(k8s_service)
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             with pytest.raises(HTTPException) as exc_info:
                 k8s_service.get_sandbox("other-id")
@@ -3277,11 +3277,11 @@ class TestSharedNamespaceTenantIsolation:
             self._clear_tenant(previous)
 
     def test_get_own_tenant_succeeds(self, k8s_service, mock_workload):
-        own = self._labeled_workload(mock_workload, "own-id", "gdds")
+        own = self._labeled_workload(mock_workload, "own-id", "tenant-a")
         k8s_service.workload_provider.get_workload.return_value = own
         self._stub_list_status(k8s_service)
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             sandbox = k8s_service.get_sandbox("own-id")
             assert sandbox.id == "own-id"
@@ -3289,10 +3289,10 @@ class TestSharedNamespaceTenantIsolation:
             self._clear_tenant(previous)
 
     def test_delete_other_tenant_returns_404(self, k8s_service, mock_workload):
-        other = self._labeled_workload(mock_workload, "other-id", "geip")
+        other = self._labeled_workload(mock_workload, "other-id", "tenant-b")
         k8s_service.workload_provider.get_workload.return_value = other
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             with patch.object(k8s_service, "_cleanup_managed_pvcs") as mock_cleanup:
                 with pytest.raises(HTTPException) as exc_info:
@@ -3304,10 +3304,10 @@ class TestSharedNamespaceTenantIsolation:
             self._clear_tenant(previous)
 
     def test_pause_other_tenant_returns_404(self, k8s_service, mock_workload):
-        other = self._labeled_workload(mock_workload, "other-id", "geip")
+        other = self._labeled_workload(mock_workload, "other-id", "tenant-b")
         k8s_service.workload_provider.get_workload.return_value = other
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             with pytest.raises(HTTPException) as exc_info:
                 k8s_service.pause_sandbox("other-id")
@@ -3317,10 +3317,10 @@ class TestSharedNamespaceTenantIsolation:
             self._clear_tenant(previous)
 
     def test_resume_other_tenant_returns_404(self, k8s_service, mock_workload):
-        other = self._labeled_workload(mock_workload, "other-id", "geip")
+        other = self._labeled_workload(mock_workload, "other-id", "tenant-b")
         k8s_service.workload_provider.get_workload.return_value = other
 
-        previous = self._as_tenant("gdds")
+        previous = self._as_tenant("tenant-a")
         try:
             with pytest.raises(HTTPException) as exc_info:
                 k8s_service.resume_sandbox("other-id")

@@ -21,7 +21,7 @@ from app.grafana_proxy import (
 )
 
 _UPSTREAM = "http://grafana.grafana:3000"
-_APP = "https://ops-osb-console.glodon.com/api/grafana/"
+_APP = "https://console.example.com/api/grafana/"
 
 
 def test_allows_dashboard_assets_and_queries():
@@ -67,7 +67,7 @@ def test_rewrite_html_points_assets_at_console_proxy():
     html = b"""
     <base href="/" />
     <script>
-      window.grafanaBootData = {"settings":{"appUrl":"https://grafana-uop.glodon.com/","appSubUrl":""}};
+      window.grafanaBootData = {"settings":{"appUrl":"https://grafana.example.com/","appSubUrl":""}};
     </script>
     """
     rewritten = rewrite_grafana_payload(
@@ -78,8 +78,8 @@ def test_rewrite_html_points_assets_at_console_proxy():
     ).decode()
     assert '<base href="/api/grafana/"' in rewritten
     assert '"appSubUrl":"/api/grafana"' in rewritten
-    assert '"appUrl":"https://ops-osb-console.glodon.com/api/grafana/"' in rewritten
-    assert "grafana-uop.glodon.com" not in rewritten.split("appUrl", 1)[1][:80]
+    assert '"appUrl":"https://console.example.com/api/grafana/"' in rewritten
+    assert "grafana.example.com" not in rewritten.split("appUrl", 1)[1][:80]
 
 
 def test_rewrite_html_replaces_incluster_upstream_links():
@@ -91,7 +91,7 @@ def test_rewrite_html_replaces_incluster_upstream_links():
         app_url=_APP,
     ).decode()
     assert "http://grafana.grafana:3000" not in rewritten
-    assert "https://ops-osb-console.glodon.com/api/grafana/d/opensandbox-pod-node/711161a" in rewritten
+    assert "https://console.example.com/api/grafana/d/opensandbox-pod-node/711161a" in rewritten
 
 
 def test_rewrite_json_links_and_leaves_javascript_alone():
@@ -102,7 +102,7 @@ def test_rewrite_json_links_and_leaves_javascript_alone():
         upstream_base=_UPSTREAM,
         app_url=_APP,
     )
-    assert rewritten == b'{"url":"https://ops-osb-console.glodon.com/api/grafana/d/abc"}'
+    assert rewritten == b'{"url":"https://console.example.com/api/grafana/d/abc"}'
     script = b'var x = "http://grafana.grafana:3000/public/build/app.js";'
     assert (
         rewrite_grafana_payload(script, "application/javascript", upstream_base=_UPSTREAM, app_url=_APP)
@@ -132,6 +132,6 @@ def test_location_and_session_cookie_stay_off_the_console_response():
 
 def test_app_url_uses_forwarded_https_host():
     url = grafana_app_url(
-        {"X-Forwarded-Proto": "https", "Host": "ops-osb-console.glodon.com"},
+        {"X-Forwarded-Proto": "https", "Host": "console.example.com"},
     )
-    assert url == "https://ops-osb-console.glodon.com/api/grafana/"
+    assert url == "https://console.example.com/api/grafana/"

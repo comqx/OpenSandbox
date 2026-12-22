@@ -213,7 +213,7 @@ BFF 把上游字节原样写给浏览器。同时按 SSE 事件（以空行分�
 点击「构建镜像」：
 
 - `latestBuild.status` 为 `building` 时，不弹表单，直接打开该 `taskId` 的日志抽屉。按钮文案用「查看日志」。
-- 其他情况先调用现有的草稿同步，再弹出表单。表单有镜像地址和架构。架构默认 amd64（`"1"`），可选 arm64（`"2"`）。镜像地址前缀固定为 `hub.glodon.com/glodon-pub/`，用户只填写后缀，例如 `app:1.0`。提交时拼成完整 `imageName`。
+- 其他情况先调用现有的草稿同步，再弹出表单。表单有镜像地址和架构。架构默认 amd64（`"1"`），可选 arm64（`"2"`）。镜像地址前缀由 Web 构建时环境变量 `VITE_IMAGE_BUILD_REGISTRY_PREFIX` 注入（默认 `registry.example.com/org/`，须含尾部 `/`），用户只填写后缀，例如 `app:1.0`。提交时拼成完整 `imageName`。
 - 提交成功后打开日志抽屉。若返回 409，刷新草稿并直接打开已有 `taskId` 的日志，不创建第二次构建。
 
 日志使用同源 `EventSource`。管理员把当前租户放在 query 上。Cookie 会随同源请求发送。

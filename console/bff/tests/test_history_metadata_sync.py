@@ -79,8 +79,8 @@ def test_reconcile_upsert_writes_current_metadata(monkeypatch) -> None:
 
     store.upsert_from_sandbox(
         _settings(),
-        tenant_name="geip",
-        namespace="ns-geip",
+        tenant_name="tenant-a",
+        namespace="ns-tenant-a",
         sandbox={"id": "sbx-1", "status": {"state": "Running"}, "metadata": labels},
         source="lifecycle-reconcile",
     )
@@ -97,8 +97,8 @@ def test_reconcile_upsert_keeps_stored_metadata_when_live_payload_omits_it(monke
 
     store.upsert_from_sandbox(
         _settings(),
-        tenant_name="geip",
-        namespace="ns-geip",
+        tenant_name="tenant-a",
+        namespace="ns-tenant-a",
         sandbox={"id": "sbx-1", "status": {"state": "Running"}},
         source="lifecycle-reconcile",
     )

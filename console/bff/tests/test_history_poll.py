@@ -58,10 +58,10 @@ async def test_poll_reconciles_all_tenants_once_per_tick(monkeypatch: pytest.Mon
         raise asyncio.CancelledError
 
     monkeypatch.setattr(reconcile, "sync_with_lifecycle", sync)
-    monkeypatch.setattr(reconcile, "load_tenants", lambda _path: [TenantRecord("geip", "geip-ns", "key")])
+    monkeypatch.setattr(reconcile, "load_tenants", lambda _path: [TenantRecord("tenant-a", "tenant-a-ns", "key")])
     monkeypatch.setattr(reconcile.asyncio, "sleep", stop_after_one_tick)
 
     with pytest.raises(asyncio.CancelledError):
         await reconcile.poll_forever(_settings())
 
-    assert seen == [["geip"]]
+    assert seen == [["tenant-a"]]

@@ -26,17 +26,17 @@ from app.history.store import (
 
 
 def test_tenant_history_scope_includes_blank_name_in_the_same_namespace():
-    clause, params = _tenant_history_scope("geip", "ns-geip", alias="h")
+    clause, params = _tenant_history_scope("tenant-a", "ns-tenant-a", alias="h")
     assert clause == (
         "(h.tenant_name = %s OR ((h.tenant_name IS NULL OR btrim(h.tenant_name) = '') "
         "AND h.namespace = %s))"
     )
-    assert params == ["geip", "ns-geip"]
+    assert params == ["tenant-a", "ns-tenant-a"]
 
 
 def test_tenant_history_scope_is_name_only_without_namespace():
-    assert _tenant_history_scope("geip", "  ") == ("tenant_name = %s", ["geip"])
-    assert _tenant_history_scope(None, "ns-geip") == ("", [])
+    assert _tenant_history_scope("tenant-a", "  ") == ("tenant_name = %s", ["tenant-a"])
+    assert _tenant_history_scope(None, "ns-tenant-a") == ("", [])
 
 
 def test_period_history_stats_keeps_overlap_and_splits_tenants():
@@ -141,15 +141,15 @@ def test_created_series_counts_utc_day_fills_gaps_and_totals():
 def test_created_series_month_buckets_drop_leading_empty_on_long_span():
     rows = [
         {
-            "tenant_name": "gdds",
+            "tenant_name": "tenant-b",
             "created_at": datetime(2026, 9, 2, tzinfo=timezone.utc),
         },
         {
-            "tenant_name": "geip-zpert",
+            "tenant_name": "tenant-c",
             "created_at": datetime(2026, 10, 19, 2, 0, tzinfo=timezone.utc),
         },
         {
-            "tenant_name": "geip-zpert",
+            "tenant_name": "tenant-c",
             "created_at": datetime(2026, 10, 19, 3, 0, tzinfo=timezone.utc),
         },
     ]
@@ -164,8 +164,8 @@ def test_created_series_month_buckets_drop_leading_empty_on_long_span():
     assert series["points"][0] == "2026-09"
     assert series["points"][-1] == "2026-10"
     assert series["totals"] == [1, 2]
-    assert series["series"][0] == {"tenant": "geip-zpert", "counts": [0, 2]}
-    assert series["series"][1] == {"tenant": "gdds", "counts": [1, 0]}
+    assert series["series"][0] == {"tenant": "tenant-c", "counts": [0, 2]}
+    assert series["series"][1] == {"tenant": "tenant-b", "counts": [1, 0]}
 
 
 def test_created_day_bucket_rejects_span_over_120_days():

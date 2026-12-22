@@ -34,6 +34,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { imageCatalogApi, sandboxApi } from '../api/client';
 import type { SandboxImageCatalogItem } from '../api/types';
+import { DEFAULT_SANDBOX_CREATE_IMAGE } from '../constants/defaultImages';
 import {
   buildSandboxCreateBody,
   type SandboxCreateFormValues,
@@ -608,7 +609,7 @@ export function SandboxCreatePage() {
         scrollToFirstError
         initialValues={{
           source: 'image',
-          imageUri: presetImage || 'hub.glodon.com/glodon-pub/opensandbox-code-interpreter:v1.1.1-slim',
+          imageUri: presetImage || DEFAULT_SANDBOX_CREATE_IMAGE,
           entrypoint: [{ value: 'tail' }, { value: '-f' }, { value: '/dev/null' }],
           timeoutEnabled: true,
           timeout: 3600,
@@ -659,7 +660,7 @@ export function SandboxCreatePage() {
                 }
                 extra={source === 'pool' ? '留空则使用资源池模板中的镜像。' : undefined}
               >
-                <Input placeholder="hub.glodon.com/glodon-pub/opensandbox-code-interpreter:v1.1.1-slim" />
+                <Input placeholder={DEFAULT_SANDBOX_CREATE_IMAGE} />
               </Form.Item>
               <div className="create-inline-grid two">
                 <Form.Item name="registryUsername" label="仓库用户名">

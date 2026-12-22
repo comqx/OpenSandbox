@@ -12,9 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export const BUILD_IMAGE_PREFIX = 'hub.glodon.com/glodon-pub/';
+export const DEFAULT_BUILD_IMAGE_REGISTRY_PREFIX = 'registry.example.com/org/';
 
 const IMAGE_NAME = /^[A-Za-z0-9._:/-]{1,255}$/;
+
+function normalizeRegistryPrefix(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return DEFAULT_BUILD_IMAGE_REGISTRY_PREFIX;
+  }
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
+function readConfiguredPrefix(): string {
+  const fromEnv = import.meta.env.VITE_IMAGE_BUILD_REGISTRY_PREFIX;
+  if (typeof fromEnv === 'string' && fromEnv.trim()) {
+    return normalizeRegistryPrefix(fromEnv);
+  }
+  return DEFAULT_BUILD_IMAGE_REGISTRY_PREFIX;
+}
+
+/** Registry prefix for remote image build submit; set at web build time via VITE_IMAGE_BUILD_REGISTRY_PREFIX. */
+export const BUILD_IMAGE_PREFIX = readConfiguredPrefix();
 
 export function imageSuffixFromInput(value: string): string {
   let rest = value.trim();
